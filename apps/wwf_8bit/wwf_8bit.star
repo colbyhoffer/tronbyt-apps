@@ -1105,31 +1105,30 @@ def build_match(a, b, winner_is_a, rng):
     frame()
     frame()
 
-    # The brawl: a few exchanges, the winner lands the last two.
-    n_hits = 5 + rng_int(rng, 3)
+    # The brawl: a few exchanges, the winner lands the last punch, then
+    # finishes with the body slam.
+    n_hits = 4 + rng_int(rng, 3)
     order = []
     for i in range(n_hits):
         order.append(rng_int(rng, 2) == 0)
     order[-1] = winner_is_a
-    order[-2] = winner_is_a
     for i in range(n_hits):
         a_hits = order[i]
-        last = i == n_hits - 1
         if a_hits:
             frame(apose = "punch", bpose = "stand")
-            frame(apose = "punch", bpose = "hit", spark = (bx + 4, 12), big = last)
+            frame(apose = "punch", bpose = "hit", spark = (bx + 4, 12))
             frame(apose = "punch", bpose = "hit", bx = bx + 1)
             frame(apose = "stand", bpose = "hit", bx = bx + 1)
-            frame(apose = "stand", bpose = "stand" if not last else "hit", bx = bx + 1)
+            frame(apose = "stand", bpose = "stand", bx = bx + 1)
             bx += 1
             frame()
             frame()
         else:
             frame(bpose = "punch", apose = "stand")
-            frame(bpose = "punch", apose = "hit", spark = (ax + 15, 12), big = last)
+            frame(bpose = "punch", apose = "hit", spark = (ax + 15, 12))
             frame(bpose = "punch", apose = "hit", ax = ax - 1)
             frame(bpose = "stand", apose = "hit", ax = ax - 1)
-            frame(bpose = "stand", apose = "stand" if not last else "hit", ax = ax - 1)
+            frame(bpose = "stand", apose = "stand", ax = ax - 1)
             ax -= 1
             frame()
             frame()
@@ -1147,20 +1146,63 @@ def build_match(a, b, winner_is_a, rng):
                 bx -= 1
                 frame(bpose = "walk2", flash = 0)
 
-    # The fall: the loser drops flat, feet toward the winner. The lying
-    # sprite is 26 wide; the ref kneels behind the torso.
-    if winner_is_a:
-        down_x = bx - 6
-    else:
-        down_x = ax
-    ref_x = down_x + 6
-    frame(apose = "stand" if winner_is_a else "hit", bpose = "hit" if winner_is_a else "stand", flash = 1)
-    for i in range(3):
-        frame(down = down_x, flash = 2)
+    # The body slam. The winner walks in, hoists the loser overhead (press
+    # slam), carries him toward the middle if the landing wouldn't fit, and
+    # drops him flat, feet toward the winner. The lying sprite is 26 wide.
+    # Positions below are mirrored for a right-side winner: d is the
+    # direction from winner to loser.
+    d = 1 if winner_is_a else -1
+    step = 0
+    for i in range(30):
+        if bx - ax <= 16:
+            break
+        if winner_is_a:
+            ax += 1
+        else:
+            bx -= 1
+        step += 1
+        walk = "walk1" if (step // 3) % 2 == 0 else "walk2"
+        if winner_is_a:
+            frame(apose = walk)
+        else:
+            frame(bpose = walk)
+    frame()
+    frame()
+
+    def wx():
+        return ax if winner_is_a else bx
+
+    # Feet leave the mat, then he goes horizontal and up.
     for i in range(2):
-        frame(down = down_x, flash = 2, bounce = 1)
-    for i in range(4):
-        frame(down = down_x, flash = 1)
+        frame(by = -3 if winner_is_a else 0, ay = 0 if winner_is_a else -3, flash = 1)
+    frame(lie = (wx() + 10 - 13 + 5 * d, 10), wpose = "up", flash = 1)
+    frame(lie = (wx() - 3, 2), wpose = "up", flash = 2)
+
+    # Hold overhead; carry toward the middle until the landing fits.
+    hold = 0
+    for i in range(30):
+        land = wx() + (18 if winner_is_a else -24)
+        fits = land >= 0 and land + 26 <= W
+        if fits and hold >= 6:
+            break
+        if not fits:
+            if winner_is_a:
+                ax -= 1
+            else:
+                bx += 1
+        hold += 1
+        frame(lie = (wx() - 3, -3), wpose = "up", flash = 2)
+
+    # The slam.
+    frame(lie = (wx() + 10 * d, 6), wpose = "stand", flash = 2)
+    frame(lie = (wx() + 17 * d - (0 if winner_is_a else 6), 13), wpose = "stand", flash = 2)
+    down_x = wx() + (18 if winner_is_a else -24)
+    ref_x = down_x + 6
+    frame(down = down_x, flash = 6, sparks = [(down_x + 1, MAT_Y - 2), (down_x + 24, MAT_Y - 2), (down_x + 12, MAT_Y - 1)], big = True)
+    frame(down = down_x, flash = 6, bounce = 2, sparks = [(down_x - 1, MAT_Y - 4), (down_x + 26, MAT_Y - 4)])
+    frame(down = down_x, flash = 4, bounce = 1)
+    for i in range(6):
+        frame(down = down_x, flash = 2)
 
     # Ref counts: hand up, then slap, three times, with the digit popping.
     for n in range(3):
@@ -1228,12 +1270,23 @@ def render_match(a, b, winner_is_a, rng, salt, show_crowd):
                 blit(g, sprite(a, f["apose"], False), f["ax"], FLOOR_Y)
             else:
                 blit(g, sprite(b, f["bpose"], True), f["bx"], FLOOR_Y)
+        elif f.get("lie") != None:
+            # Mid-slam: the loser is horizontal in the winner's hands.
+            lie = b_down if winner_is_a else a_down
+            wpose = f.get("wpose", "stand")
+            if winner_is_a:
+                blit(g, sprite(a, wpose, False), f["ax"], FLOOR_Y)
+            else:
+                blit(g, sprite(b, wpose, True), f["bx"], FLOOR_Y)
+            blit(g, lie, f["lie"][0], f["lie"][1])
         else:
-            blit(g, sprite(a, f["apose"], False), f["ax"], FLOOR_Y)
-            blit(g, sprite(b, f["bpose"], True), f["bx"], FLOOR_Y)
+            blit(g, sprite(a, f["apose"], False), f["ax"], FLOOR_Y + f.get("ay", 0))
+            blit(g, sprite(b, f["bpose"], True), f["bx"], FLOOR_Y + f.get("by", 0))
             sp = f.get("spark")
             if sp != None:
                 draw_spark(g, sp[0], sp[1], f.get("big", False))
+        for sp in f.get("sparks", []):
+            draw_spark(g, sp[0], sp[1], f.get("big", False))
 
         if f["banner"] != None:
             draw_banner(g, f["banner"], TEXT)

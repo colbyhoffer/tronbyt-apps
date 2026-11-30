@@ -100,8 +100,8 @@ For local `pixlet serve` there is an "Access token (manual)" field.
 A pixel-art squared circle on the 64x32 display. Two wrestlers from a roster of twenty late-80s / early-90s
 WWF lookalikes (Hogan, Macho Man, Warrior, Andre, Piper, Jake, Hacksaw, Bret, Boss Man, Sheik, Slaughter,
 Mr. Perfect, DiBiase, Honky Tonk, Rude, Undertaker, Hawk, JYD, Bulldog, Bam Bam) walk out of their corners,
-trade punches, one gets knocked flat, the ref counts the pin and the winner poses while the crowd flashes.
-A match runs about 9 seconds.
+trade punches, then the winner hoists the loser overhead for a press slam, the ref counts the pin and the
+winner poses while the crowd flashes. A match runs about 11 seconds.
 
 Modes:
 
