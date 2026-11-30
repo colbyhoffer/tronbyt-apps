@@ -1,0 +1,1390 @@
+"""
+8-Bit Wrestling for Tronbyt/Tidbyt
+==================================
+
+A pixel-art squared circle on the 64x32 display: two wrestlers from a
+roster of late-80s / early-90s WWF lookalikes walk out of their corners,
+trade punches, one gets knocked flat, the ref counts the pin, and the
+winner poses while the crowd flashes.
+
+Modes
+  Match   the full bout (default). Pick both wrestlers (or Random) and
+          who wins (random / wrestler 1 / wrestler 2). Random picks change
+          every render, so the card is a new matchup each time.
+  Parade  the whole roster walks across the ring, one after another, with
+          each name in the banner.
+
+Sprites: every wrestler shares the same 20x22 body templates, one per
+pose (stand, walk, punch, hit, arms up); a lying-down pose is the
+standing sprite rotated. A wrestler is a palette (skin, hair, trunks,
+legs, boots, wrists, chest, arms) plus small overlays: a 9x9 head grid
+for hair, hats, shades, face paint and facial hair, an 8x8 chest grid
+for singlets, chains and snakes, and optional props (a 2x4). Facing is
+a row mirror. Everything is drawn into a 64x32 grid of color strings and
+flushed as rows of render.Box runs, one grid per animation frame.
+
+Crowd lights, flash bulbs, punch order and the Random picks all come from
+a small seeded LCG so a render is deterministic for its seed, and the
+seed changes every render.
+"""
+
+load("random.star", "random")
+load("render.star", "render")
+load("schema.star", "schema")
+load("time.star", "time")
+
+W = 64
+H = 32
+
+FRAME_MS = 100
+BLACK = "#000000"
+
+# Ring
+MAT_Y = 27  # first row of the mat surface; wrestlers stand with feet on row 26
+ROPE_ROWS = [11, 15, 19]
+ROPE_COLORS = ["#d02828", "#e8e8e8", "#2848c8"]
+POST = "#c8c8c8"
+POST_DARK = "#808080"
+MAT = "#d8d8d8"
+MAT_EDGE = "#a8a8a8"
+APRON = "#1c2f8a"
+APRON_STRIPE = "#e8e8e8"
+CROWD_ROWS = 6
+CROWD_COLORS = ["#3a2a1e", "#2a2a3a", "#3a2030", "#1e3028", "#3a3020", "#262636"]
+FLASH = "#ffffff"
+SPARK = "#fff060"
+SPARK2 = "#ff8020"
+TEXT = "#ffd040"
+TEXT_WHITE = "#f0f0f0"
+REF_SKIN = "#e8b890"
+
+# ---------------------------------------------------------------------------
+# 3x5 font (names, digits, banner)
+# ---------------------------------------------------------------------------
+
+F3 = {
+    "A": "010101111101101",
+    "B": "110101110101110",
+    "C": "011100100100011",
+    "D": "110101101101110",
+    "E": "111100110100111",
+    "F": "111100110100100",
+    "G": "011100101101011",
+    "H": "101101111101101",
+    "I": "111010010010111",
+    "J": "001001001101010",
+    "K": "101101110101101",
+    "L": "100100100100111",
+    "M": "101111111101101",
+    "N": "110101101101101",
+    "O": "010101101101010",
+    "P": "110101110100100",
+    "Q": "010101101110011",
+    "R": "110101110101101",
+    "S": "011100010001110",
+    "T": "111010010010010",
+    "U": "101101101101111",
+    "V": "101101101101010",
+    "W": "101101111111101",
+    "X": "101101010101101",
+    "Y": "101101010010010",
+    "Z": "111001010100111",
+    "0": "111101101101111",
+    "1": "010110010010111",
+    "2": "110001010100111",
+    "3": "110001010001110",
+    "4": "101101111001001",
+    "5": "111100110001110",
+    "6": "011100110101010",
+    "7": "111001010010010",
+    "8": "010101010101010",
+    "9": "010101011001110",
+    "!": "010010010000010",
+    "'": "010010000000000",
+    ".": "000000000000010",
+    "-": "000000111000000",
+    "&": "010101010101011",
+    " ": "000000000000000",
+}
+
+# 5x7 digits for the pin count
+F5 = {
+    "1": "00100011000010000100001000010001110",
+    "2": "01110100010000100010001000100011111",
+    "3": "11110000010000101110000010000111110",
+}
+
+# ---------------------------------------------------------------------------
+# Body pose templates, 20 wide x 22 tall.
+#
+#   .  transparent      S skin        D skin shade     E eye
+#   N  neck shade       C chest       A upper arm      W wrist
+#   T  trunks           t trunks 2    L legs           B boots
+#
+# The head is cols 7-13, rows 2-8 (rows 0-1 are free for hair and hats);
+# the torso is cols 6-13, rows 10-17; arms cols 3-5 and 14-16. Poses face
+# right (the opponent is on the +x side); facing left is a mirror.
+# ---------------------------------------------------------------------------
+
+STAND = [
+    "....................",
+    "....................",
+    ".......SSSSSSS......",
+    ".......SSSSSSS......",
+    ".......SSSSSSS......",
+    ".......SSESESS......",
+    ".......SSSSSSS......",
+    ".......SSSSSSS......",
+    "........SSSSS.......",
+    ".........NNN........",
+    ".....CCCCCCCCCC.....",
+    "...AAACCCCCCCCAAA...",
+    "...AAACDDCCDDCAAA...",
+    "...SSSCCCCCCCCSSS...",
+    "...SSSCCDDDDCCSSS...",
+    "...WWWCCCCCCCCWWW...",
+    "...SSSTTTTTTTTSSS...",
+    "......TTTttTTT......",
+    ".......LLL.LLL......",
+    ".......LLL.LLL......",
+    ".......BBB.BBB......",
+    ".......BBB.BBB......",
+]
+
+WALK1 = [
+    "....................",
+    "....................",
+    ".......SSSSSSS......",
+    ".......SSSSSSS......",
+    ".......SSSSSSS......",
+    ".......SSESESS......",
+    ".......SSSSSSS......",
+    ".......SSSSSSS......",
+    "........SSSSS.......",
+    ".........NNN........",
+    ".....CCCCCCCCCC.....",
+    "...AAACCCCCCCCAAA...",
+    "...AAACDDCCDDCAAA...",
+    "...SSSCCCCCCCCAAA...",
+    "...WWWCCDDDDCCSSS...",
+    "...SSSCCCCCCCCWWW...",
+    "......TTTTTTTTSSS...",
+    "......TTTttTTT......",
+    "......LLL...LLL.....",
+    "......LLL...LLL.....",
+    "......BBB....BBB....",
+    "......BBB....BBB....",
+]
+
+WALK2 = [
+    "....................",
+    "....................",
+    ".......SSSSSSS......",
+    ".......SSSSSSS......",
+    ".......SSSSSSS......",
+    ".......SSESESS......",
+    ".......SSSSSSS......",
+    ".......SSSSSSS......",
+    "........SSSSS.......",
+    ".........NNN........",
+    ".....CCCCCCCCCC.....",
+    "...AAACCCCCCCCAAA...",
+    "...AAACDDCCDDCAAA...",
+    "...AAACCCCCCCCSSS...",
+    "...SSSCCDDDDCCWWW...",
+    "...WWWCCCCCCCCSSS...",
+    "...SSSTTTTTTTT......",
+    "......TTTttTTT......",
+    ".....LLL...LLL......",
+    ".....LLL...LLL......",
+    "....BBB....BBB......",
+    "....BBB....BBB......",
+]
+
+PUNCH = [
+    "....................",
+    "....................",
+    ".......SSSSSSS......",
+    ".......SSSSSSS......",
+    ".......SSSSSSS......",
+    ".......SSESESS......",
+    ".......SSSSSSS......",
+    ".......SSSSSSS......",
+    "........SSSSS.......",
+    ".........NNN........",
+    ".....CCCCCCCCCC.....",
+    "...AAACCCCCCCCAAAA..",
+    "...AAACDDCCDDCAAWWSS",
+    "...SSSCCCCCCCCAAWWSS",
+    "...SSSCCDDDDCC......",
+    "...WWWCCCCCCCC......",
+    "...SSSTTTTTTTT......",
+    "......TTTttTTT......",
+    "......LLL...LLL.....",
+    "......LLL...LLL.....",
+    ".....BBB.....BBB....",
+    ".....BBB.....BBB....",
+]
+
+# Recoiling from a punch: head back, arms flung up and out.
+HIT = [
+    "....................",
+    "....................",
+    "......SSSSSSS.......",
+    "......SSSSSSS.......",
+    "......SSSSSSS.......",
+    "......SSESESS.......",
+    "......SSSSSSS.......",
+    "......SSSSSSS.......",
+    ".......SSSSS........",
+    "........NNN.........",
+    "..SS.CCCCCCCCCC.SS..",
+    "..WWACCCCCCCCCCAWW..",
+    "...AAACDDCCDDCAAA...",
+    "....AACCCCCCCCAA....",
+    "......CCDDDDCC......",
+    "......CCCCCCCC......",
+    "......TTTTTTTT......",
+    "......TTTttTTT......",
+    ".......LLL.LLL......",
+    ".......LLL.LLL......",
+    ".......BBB.BBB......",
+    ".......BBB.BBB......",
+]
+
+# Arms raised: taunting in the corner, and the winner's pose.
+ARMS_UP = [
+    "...SS...........SS..",
+    "...SS...........SS..",
+    "...WW..SSSSSSS..WW..",
+    "...WW..SSSSSSS..WW..",
+    "...AA..SSSSSSS..AA..",
+    "...AA..SSESESS..AA..",
+    "...AA..SSSSSSS..AA..",
+    "...AA..SSSSSSS..AA..",
+    "...AA...SSSSS...AA..",
+    "...AA....NNN....AA..",
+    "...AACCCCCCCCCCAA...",
+    "...AAACCCCCCCCAAA...",
+    "......CDDCCDDC......",
+    "......CCCCCCCC......",
+    "......CCDDDDCC......",
+    "......CCCCCCCC......",
+    "......TTTTTTTT......",
+    "......TTTttTTT......",
+    ".......LLL.LLL......",
+    ".......LLL.LLL......",
+    ".......BBB.BBB......",
+    ".......BBB.BBB......",
+]
+
+POSES = {
+    "stand": STAND,
+    "walk1": WALK1,
+    "walk2": WALK2,
+    "punch": PUNCH,
+    "hit": HIT,
+    "up": ARMS_UP,
+}
+
+# Head overlay x offset per pose (HIT leans the head back by one).
+HEAD_DX = {"hit": -1}
+
+# Referee: 10x16 standing; 14x10 kneeling with the hand up / slapping the mat.
+# K black  w white  S skin  H hair  B shoes
+REF_STAND = [
+    "...HHHH...",
+    "..HHHHHH..",
+    "..SSESES..",
+    "..SSSSSS..",
+    "...SSSS...",
+    ".KwKwKwKw.",
+    "SKwKwKwKwS",
+    "SKwKwKwKwS",
+    "SKwKwKwKwS",
+    ".KwKwKwKw.",
+    ".KKKKKKKK.",
+    "..KKK.KKK.",
+    "..KKK.KKK.",
+    "..KKK.KKK.",
+    "..BBB.BBB.",
+    "..BBB.BBB.",
+]
+
+REF_KNEEL_UP = [
+    "....HHHH...SS.",
+    "...HHHHHH..SS.",
+    "...SSESES.KS..",
+    "...SSSSSS.K...",
+    "....SSSS..K...",
+    "..KwKwKwKwK...",
+    ".SKwKwKwKw....",
+    ".SKwKwKwKw....",
+    "..KwKwKwKw....",
+    "..KKKKKKKKK...",
+]
+
+REF_KNEEL_DOWN = [
+    "....HHHH......",
+    "...HHHHHH.....",
+    "...SSESES.....",
+    "...SSSSSS.....",
+    "....SSSS......",
+    "..KwKwKwKw....",
+    ".SKwKwKwKwK...",
+    ".SKwKwKwKw.K..",
+    "..KwKwKwKw..SS",
+    "..KKKKKKKKK.SS",
+]
+
+REF_PAL = {
+    "K": "#181818",
+    "w": "#f0f0f0",
+    "S": REF_SKIN,
+    "E": "#101010",
+    "H": "#3a2a1a",
+    "B": "#101010",
+}
+
+# ---------------------------------------------------------------------------
+# Roster
+#
+# Each wrestler: name, banner (short name), pal (body colors), head (9x9
+# overlay anchored at sprite (6, 0): rows 0-1 above the head, head rows
+# 2-8), chest (8x8 overlay anchored at (6, 10)), props (list of
+# (x, y, rows) drawn only in stand/walk poses). Overlay chars are looked
+# up in the wrestler's pal, then in the shared EXTRA palette.
+# ---------------------------------------------------------------------------
+
+EXTRA = {
+    "K": "#181818",  # black
+    "k": "#484848",  # dark gray
+    "w": "#f0f0f0",  # white
+    "G": "#101010",  # shades
+    "g": "#28a040",  # snake green
+    "y": "#f0c020",  # gold
+    "r": "#d02020",  # red
+    "b": "#2050d0",  # blue
+    "s": "#b0b0b8",  # silver
+    "o": "#8a5a2a",  # wood
+    "p": "#e040a0",  # pink
+    "q": "#20c8a0",  # teal
+}
+
+SKIN_TAN = "#e0a070"
+SKIN_FAIR = "#f0c090"
+SKIN_PALE = "#ecd8c0"
+SKIN_DARK = "#7a4620"
+SKIN_BROWN = "#a86838"
+
+ROSTER = [
+    dict(
+        name = "HULK HOGAN",
+        banner = "HOGAN",
+        pal = dict(S = SKIN_TAN, H = "#f0d050", h = "#d82020", M = "#f0d050", T = "#f0d020", t = "#c8a010", B = "#f0d020", W = "#f0f0f0"),
+        head = [
+            ".........",
+            ".........",
+            ".hhhhhhh.",
+            ".hhhhhhh.",
+            "H.......H",
+            "H.......H",
+            "H..MMM..H",
+            "H..M.M..H",
+            "...M.M...",
+        ],
+    ),
+    dict(
+        name = "MACHO MAN",
+        banner = "SAVAGE",
+        pal = dict(S = SKIN_TAN, H = "#4a2a14", h = "#f0e0c0", M = "#4a2a14", T = "#e020a0", t = "#f0d020", B = "#f0d020", W = "#f0d020"),
+        head = [
+            "...hhh...",
+            "...hhh...",
+            "hhhhhhhhh",
+            "H.......H",
+            "H.......H",
+            "H.GGGGG.H",
+            "H.......H",
+            "HM.....MH",
+            ".MMMMMMM.",
+        ],
+    ),
+    dict(
+        name = "ULTIMATE WARRIOR",
+        banner = "WARRIOR",
+        pal = dict(S = SKIN_TAN, H = "#a05020", T = "#f08020", t = "#e040a0", B = "#f08020", W = "#e040a0", A = "#20c8a0"),
+        head = [
+            ".HHHHHHH.",
+            "HHHHHHHHH",
+            "HHHHHHHHH",
+            "HH.....HH",
+            "H.q...q.H",
+            "H.......H",
+            "H.p...p.H",
+            "H.......H",
+            "H.......H",
+        ],
+    ),
+    dict(
+        name = "ANDRE THE GIANT",
+        banner = "ANDRE",
+        pal = dict(S = SKIN_FAIR, H = "#2a1a10", T = "#181818", t = "#303030", B = "#181818"),
+        head = [
+            ".........",
+            ".HHHHHHH.",
+            "HHHHHHHHH",
+            "HHHHHHHHH",
+            "H.......H",
+            "H.......H",
+            ".........",
+            ".........",
+            ".........",
+        ],
+        chest = [
+            "KK....KK",
+            "KK....KK",
+            "KK....KK",
+            "KKKKKKKK",
+            "KKKKKKKK",
+            "KKKKKKKK",
+            "KKKKKKKK",
+            "KKKKKKKK",
+        ],
+    ),
+    dict(
+        name = "RODDY PIPER",
+        banner = "PIPER",
+        pal = dict(S = SKIN_FAIR, H = "#6a4020", T = "#c82020", t = "#206030", L = "#c82020", B = "#181818", W = "#f0f0f0"),
+        head = [
+            ".........",
+            ".HHHHHHH.",
+            "HHHHHHHHH",
+            "HHHHHHHHH",
+            "H.......H",
+            ".........",
+            ".........",
+            ".........",
+            ".........",
+        ],
+        legs = [
+            "TtTtTtT",
+            "tTtTtTt",
+        ],
+    ),
+    dict(
+        name = "JAKE THE SNAKE",
+        banner = "JAKE",
+        pal = dict(S = SKIN_FAIR, H = "#7a4a20", M = "#7a4a20", T = "#206030", t = "#181818", B = "#181818"),
+        head = [
+            ".........",
+            ".HHHHHHH.",
+            "HHHHHHHHH",
+            "H.......H",
+            "H.......H",
+            ".........",
+            "...MMM...",
+            ".........",
+            ".........",
+        ],
+        chest = [
+            "gggggggg",
+            "g......g",
+            "........",
+            "........",
+            "........",
+            "........",
+            "........",
+            "........",
+        ],
+        props = [(2, 9, ["gg", "gw", "gg", ".g", ".g", "gg", "g."])],
+    ),
+    dict(
+        name = "HACKSAW DUGGAN",
+        banner = "HACKSAW",
+        pal = dict(S = SKIN_FAIR, H = "#c89040", M = "#c89040", T = "#2050d0", t = "#f0f0f0", B = "#2050d0", W = "#f0f0f0"),
+        head = [
+            ".........",
+            ".HHHHHHH.",
+            "HHHHHHHHH",
+            "H.......H",
+            "H.......H",
+            ".........",
+            "..MMMMM..",
+            ".MM...MM.",
+            ".........",
+        ],
+        props = [(2, 6, ["oo", "oo", "oo", "oo", "oo", "oo", "oo", "oo", "oo", "oo", "oo", "oo", "oo", "oo"])],
+    ),
+    dict(
+        name = "BRET HART",
+        banner = "HITMAN",
+        pal = dict(S = SKIN_FAIR, H = "#2a1a10", G = "#f040a0", T = "#181818", t = "#f040a0", L = "#181818", B = "#f040a0", W = "#f040a0"),
+        head = [
+            ".........",
+            ".HHHHHHH.",
+            "HHHHHHHHH",
+            "HHHHHHHHH",
+            "H.......H",
+            "H.GGGGG.H",
+            "H.......H",
+            "H.......H",
+            ".........",
+        ],
+    ),
+    dict(
+        name = "BIG BOSS MAN",
+        banner = "BOSS MAN",
+        pal = dict(S = SKIN_FAIR, H = "#2a1a10", M = "#2a1a10", C = "#3050c0", A = "#3050c0", T = "#181818", t = "#f0c020", L = "#181818", B = "#181818"),
+        head = [
+            ".........",
+            "..KKKKK..",
+            ".KKKKKKK.",
+            "KKKKKKKKK",
+            ".........",
+            "..GGGGG..",
+            "..MMMMM..",
+            ".........",
+            ".........",
+        ],
+        chest = [
+            "........",
+            "...y....",
+            "........",
+            "........",
+            "........",
+            "........",
+            "........",
+            "........",
+        ],
+    ),
+    dict(
+        name = "IRON SHEIK",
+        banner = "SHEIK",
+        pal = dict(S = SKIN_BROWN, M = "#181818", T = "#d02020", t = "#f0c020", B = "#181818"),
+        head = [
+            ".........",
+            ".........",
+            ".........",
+            ".........",
+            ".........",
+            ".........",
+            ".MMMMMMM.",
+            ".M.....M.",
+            ".........",
+        ],
+    ),
+    dict(
+        name = "SGT. SLAUGHTER",
+        banner = "SARGE",
+        pal = dict(S = SKIN_FAIR, h = "#6a7a30", M = "#181818", T = "#4a6a30", t = "#6a5030", B = "#181818"),
+        head = [
+            "..hhhhh..",
+            "..hhhhh..",
+            "hhhhhhhhh",
+            ".........",
+            ".........",
+            "..GGGGG..",
+            "..MMMMM..",
+            "..M...M..",
+            ".........",
+        ],
+    ),
+    dict(
+        name = "MR. PERFECT",
+        banner = "PERFECT",
+        pal = dict(S = SKIN_FAIR, H = "#f0d050", T = "#4090e0", t = "#f0f0f0", L = "#4090e0", B = "#f0f0f0"),
+        head = [
+            ".........",
+            ".HHHHHHH.",
+            "HHHHHHHHH",
+            "HHHHHHHHH",
+            "H.......H",
+            "H.......H",
+            "H.......H",
+            ".........",
+            ".........",
+        ],
+    ),
+    dict(
+        name = "MILLION DOLLAR MAN",
+        banner = "DIBIASE",
+        pal = dict(S = SKIN_FAIR, H = "#e0c050", T = "#181818", t = "#f0c020", L = "#181818", B = "#f0c020", W = "#f0c020"),
+        head = [
+            ".........",
+            ".HHHHHHH.",
+            "HHHHHHHHH",
+            "H.......H",
+            "H.......H",
+            ".........",
+            ".........",
+            ".........",
+            ".........",
+        ],
+    ),
+    dict(
+        name = "HONKY TONK MAN",
+        banner = "HONKY",
+        pal = dict(S = SKIN_FAIR, H = "#181818", C = "#f0f0f0", A = "#f0f0f0", T = "#f0f0f0", t = "#f0c020", L = "#f0f0f0", B = "#181818", W = "#f0c020"),
+        head = [
+            "..HHHHH..",
+            ".HHHHHHH.",
+            "HHHHHHHHH",
+            "HH.....HH",
+            "H.......H",
+            "H.......H",
+            "H.......H",
+            ".........",
+            ".........",
+        ],
+    ),
+    dict(
+        name = "RICK RUDE",
+        banner = "RUDE",
+        pal = dict(S = SKIN_TAN, H = "#2a1a10", M = "#2a1a10", T = "#7030c0", t = "#e040a0", L = "#7030c0", B = "#181818"),
+        head = [
+            ".........",
+            ".HHHHHHH.",
+            "HHHHHHHHH",
+            "H.......H",
+            "H.......H",
+            ".........",
+            "..MMMMM..",
+            ".........",
+            ".........",
+        ],
+    ),
+    dict(
+        name = "THE UNDERTAKER",
+        banner = "TAKER",
+        pal = dict(S = SKIN_PALE, H = "#8a3a20", C = "#181818", A = "#181818", T = "#181818", t = "#303030", L = "#181818", B = "#181818", W = "#808088"),
+        head = [
+            "..KKKKK..",
+            "..KKKKK..",
+            "KKKKKKKKK",
+            "H.......H",
+            "H.......H",
+            "H.......H",
+            "H.......H",
+            "H.......H",
+            ".........",
+        ],
+        chest = [
+            "...ss...",
+            "...ss...",
+            "...s....",
+            "........",
+            "........",
+            "........",
+            "........",
+            "........",
+        ],
+    ),
+    dict(
+        name = "ROAD WARRIOR HAWK",
+        banner = "HAWK",
+        pal = dict(S = SKIN_FAIR, H = "#d02020", T = "#181818", t = "#d02020", B = "#181818", W = "#181818"),
+        head = [
+            "....H....",
+            "....H....",
+            "...HHH...",
+            "...HHH...",
+            "..K...K..",
+            "..K...K..",
+            ".KK...KK.",
+            ".........",
+            ".........",
+        ],
+        chest = [
+            "s......s",
+            "ss....ss",
+            "........",
+            "........",
+            "........",
+            "........",
+            "........",
+            "........",
+        ],
+    ),
+    dict(
+        name = "JUNKYARD DOG",
+        banner = "JYD",
+        pal = dict(S = SKIN_DARK, H = "#181818", T = "#d02020", t = "#f0f0f0", B = "#f0f0f0"),
+        head = [
+            ".........",
+            ".........",
+            ".HHHHHHH.",
+            ".........",
+            ".........",
+            ".........",
+            ".........",
+            ".........",
+            ".........",
+        ],
+        chest = [
+            "s.s.s.s.",
+            ".s.s.s.s",
+            "........",
+            "........",
+            "........",
+            "........",
+            "........",
+            "........",
+        ],
+    ),
+    dict(
+        name = "BRITISH BULLDOG",
+        banner = "BULLDOG",
+        pal = dict(S = SKIN_FAIR, H = "#2a1a10", T = "#2040c0", t = "#d02020", L = "#2040c0", B = "#f0f0f0", W = "#d02020"),
+        head = [
+            ".........",
+            ".HHHHHHH.",
+            "HHHHHHHHH",
+            "HHHHHHHHH",
+            "H.......H",
+            ".........",
+            ".........",
+            ".........",
+            ".........",
+        ],
+    ),
+    dict(
+        name = "BAM BAM BIGELOW",
+        banner = "BAM BAM",
+        pal = dict(S = SKIN_FAIR, M = "#2a1a10", T = "#181818", t = "#f08020", L = "#181818", B = "#181818"),
+        head = [
+            ".........",
+            ".........",
+            ".r.r.r.r.",
+            "..y.y.y..",
+            ".........",
+            ".........",
+            "..MMMMM..",
+            ".M.....M.",
+            ".........",
+        ],
+    ),
+]
+
+def roster_options():
+    opts = [schema.Option(display = "Random", value = "random")]
+    for i in range(len(ROSTER)):
+        opts.append(schema.Option(display = title_case(ROSTER[i]["name"]), value = str(i)))
+    return opts
+
+def title_case(s):
+    out = []
+    for word in s.split(" "):
+        if len(word) > 0:
+            out.append(word[:1] + word[1:].lower())
+    return " ".join(out)
+
+# ---------------------------------------------------------------------------
+# Seeded LCG (so a render is reproducible, but differs per render)
+# ---------------------------------------------------------------------------
+
+def rng_new(seed):
+    return [seed % 2147483647]
+
+def rng_next(r):
+    r[0] = (r[0] * 1103515245 + 12345) % 2147483648
+    return r[0] // 65536
+
+def rng_int(r, n):
+    return rng_next(r) % n
+
+def hash32(x, y, salt):
+    """Deterministic per-pixel hash for the crowd."""
+    v = (x * 73856093) ^ (y * 19349663) ^ (salt * 83492791)
+    v = (v ^ (v >> 13)) * 1274126177
+    return (v ^ (v >> 16)) & 0x7fffffff
+
+# ---------------------------------------------------------------------------
+# Pixel grid
+# ---------------------------------------------------------------------------
+
+def new_grid():
+    return [[None for _ in range(W)] for _ in range(H)]
+
+def px(g, x, y, c):
+    if x >= 0 and x < W and y >= 0 and y < H:
+        g[y][x] = c
+
+def rect(g, x, y, w, h, c):
+    for j in range(h):
+        for i in range(w):
+            px(g, x + i, y + j, c)
+
+def text_w(s):
+    n = len([c for c in s.codepoints()])
+    return 4 * n - 1 if n > 0 else 0
+
+def text(g, x, y, s, c):
+    cx = x
+    for ch in s.codepoints():
+        glyph = F3.get(ch.upper()) or F3[" "]
+        for j in range(5):
+            for i in range(3):
+                if glyph[j * 3 + i] == "1":
+                    px(g, cx + i, y + j, c)
+        cx += 4
+    return cx
+
+def text_c(g, cx, y, s, c):
+    text(g, cx - text_w(s) // 2, y, s, c)
+
+def digit5(g, x, y, ch, c):
+    glyph = F5[ch]
+    for j in range(7):
+        for i in range(5):
+            if glyph[j * 5 + i] == "1":
+                px(g, x + i, y + j, c)
+
+def blit(g, sprite, x, y):
+    """Draw a sprite (list of rows of color-or-None) with its top-left at (x, y)."""
+    for j in range(len(sprite)):
+        row = sprite[j]
+        for i in range(len(row)):
+            c = row[i]
+            if c != None:
+                px(g, x + i, y + j, c)
+
+def flush(g):
+    rows = []
+    for y in range(H):
+        boxes = []
+        run_c = g[y][0]
+        run_n = 0
+        for x in range(W):
+            c = g[y][x]
+            if c == run_c:
+                run_n += 1
+                continue
+            boxes.append(render.Box(width = run_n, height = 1, color = run_c or BLACK))
+            run_c = c
+            run_n = 1
+        boxes.append(render.Box(width = run_n, height = 1, color = run_c or BLACK))
+        rows.append(render.Row(children = boxes))
+    return render.Column(children = rows)
+
+# ---------------------------------------------------------------------------
+# Sprite composition
+# ---------------------------------------------------------------------------
+
+def shade(hexcolor, f):
+    """Darken a #rrggbb color by factor f (0..1)."""
+    r = int(hexcolor[1:3], 16)
+    g = int(hexcolor[3:5], 16)
+    b = int(hexcolor[5:7], 16)
+    return "#" + hex2(int(r * f)) + hex2(int(g * f)) + hex2(int(b * f))
+
+def hex2(v):
+    digits = "0123456789abcdef"
+    return digits[v // 16] + digits[v % 16]
+
+def palette(wr):
+    p = wr["pal"]
+    skin = p.get("S", SKIN_FAIR)
+    trunks = p.get("T", "#d02020")
+    full = {
+        "S": skin,
+        "D": p.get("D", shade(skin, 0.78)),
+        "N": p.get("N", shade(skin, 0.62)),
+        "E": p.get("E", "#101010"),
+        "C": p.get("C", skin),
+        "A": p.get("A", skin),
+        "W": p.get("W", skin),
+        "T": trunks,
+        "t": p.get("t", shade(trunks, 0.7)),
+        "L": p.get("L", skin),
+        "B": p.get("B", "#181818"),
+        "H": p.get("H", "#2a1a10"),
+        "M": p.get("M", p.get("H", "#2a1a10")),
+    }
+    for k in EXTRA:
+        if k not in full:
+            full[k] = EXTRA[k]
+    for k in p:
+        full[k] = p[k]
+    return full
+
+def overlay(sprite, pal, grid, ox, oy):
+    for j in range(len(grid)):
+        row = grid[j]
+        for i in range(len(row)):
+            ch = row[i]
+            if ch == ".":
+                continue
+            y = oy + j
+            x = ox + i
+            if y >= 0 and y < len(sprite) and x >= 0 and x < len(sprite[y]):
+                sprite[y][x] = pal.get(ch, "#ff00ff")
+
+def compose(wr, pose, flip, props = True):
+    """Wrestler + pose -> 20x22 grid of colors (None = transparent)."""
+    tpl = POSES[pose]
+    pal = palette(wr)
+    sprite = []
+    for row in tpl:
+        out = []
+        for ch in row.elems():
+            out.append(None if ch == "." else pal[ch])
+        sprite.append(out)
+    overlay(sprite, pal, wr["head"], 6 + HEAD_DX.get(pose, 0), 0)
+    if "chest" in wr and pose != "punch":
+        overlay(sprite, pal, wr["chest"], 6, 10)
+    if "legs" in wr:
+        # Kilt pattern over the leg rows, only where the template has legs.
+        for j in range(2):
+            for i in range(7):
+                if sprite[18 + j][7 + i] != None:
+                    sprite[18 + j][7 + i] = pal[wr["legs"][j][i]]
+    if props and "props" in wr and (pose == "stand" or pose == "walk1" or pose == "walk2"):
+        for prop in wr["props"]:
+            overlay(sprite, pal, prop[2], prop[0], prop[1])
+    if flip:
+        sprite = [list(reversed(row)) for row in sprite]
+    return sprite
+
+# Flat on the mat, side view, head to the left. Cols 0-8 are filled with
+# the wrestler's own head (the 9x9 head region rotated so the face looks up).
+DOWN = [
+    "..........................",
+    "..........................",
+    ".........AAAWWSS..........",
+    ".........CCCCCCCCTTLLLLBBB",
+    ".........CCCCCCCCTTLLLLBBB",
+    ".........CCCCCCCCTtLLLLBBB",
+    ".........CCDDCCCCTTLLLLBBB",
+    ".........CCCCCCCCTTLLLLBBB",
+    "..........................",
+]
+
+def lying(wr, head_left):
+    """Knocked flat: side-view body with the standing head turned to face the lights."""
+    up = compose(wr, "stand", False, props = False)
+    pal = palette(wr)
+    sprite = []
+    for row in DOWN:
+        out = []
+        for ch in row.elems():
+            out.append(None if ch == "." else pal[ch])
+        sprite.append(out)
+
+    # Head region of the standing sprite is cols 6-14, rows 0-8; rotate it
+    # counter-clockwise so the top of the head points left.
+    for y in range(9):
+        for x in range(9):
+            c = up[x][6 + 8 - y]
+            if c != None:
+                sprite[y][x] = c
+    if not head_left:
+        sprite = [list(reversed(r)) for r in sprite]
+    return sprite
+
+def ref_sprite(tpl, flip):
+    sprite = []
+    for row in tpl:
+        out = []
+        for ch in row.elems():
+            out.append(None if ch == "." else REF_PAL[ch])
+        sprite.append(out)
+    if flip:
+        sprite = [list(reversed(row)) for row in sprite]
+    return sprite
+
+# ---------------------------------------------------------------------------
+# Scene
+# ---------------------------------------------------------------------------
+
+def draw_crowd(g, frame, salt, bulbs):
+    """Dim crowd in the top rows, plus `bulbs` camera flashes popping this frame."""
+    for y in range(CROWD_ROWS):
+        for x in range(W):
+            h = hash32(x, y, salt)
+            if h % 5 < 3:
+                px(g, x, y, CROWD_COLORS[(h // 7) % len(CROWD_COLORS)])
+    for n in range(bulbs):
+        h = hash32(frame, n, salt + 7)
+        if h % 3 == 0:
+            continue
+        x = (h // 3) % W
+        y = (h // 300) % CROWD_ROWS
+        px(g, x, y, FLASH)
+        px(g, x + 1, y, "#b0b0b0")
+        px(g, x - 1, y, "#b0b0b0")
+
+def draw_ring(g):
+    # Ropes
+    for i in range(len(ROPE_ROWS)):
+        y = ROPE_ROWS[i]
+        rect(g, 2, y, W - 4, 1, ROPE_COLORS[i])
+
+    # Posts and turnbuckle pads
+    for x in [0, W - 2]:
+        rect(g, x, CROWD_ROWS, 2, MAT_Y - CROWD_ROWS, POST)
+        px(g, x + 1, CROWD_ROWS, POST_DARK)
+        for i in range(len(ROPE_ROWS)):
+            rect(g, x, ROPE_ROWS[i] - 1, 2, 3, ROPE_COLORS[i])
+
+    # Mat and apron
+    rect(g, 0, MAT_Y, W, 1, MAT)
+    rect(g, 0, MAT_Y + 1, W, 1, MAT_EDGE)
+    rect(g, 0, MAT_Y + 2, W, H - MAT_Y - 2, APRON)
+    rect(g, 0, MAT_Y + 2, W, 1, APRON_STRIPE)
+
+def draw_banner(g, s, color):
+    """Black band over the crowd rows with centered 3x5 text."""
+    rect(g, 0, 0, W, CROWD_ROWS, BLACK)
+    text_c(g, W // 2, 0, s, color)
+
+def draw_spark(g, x, y, big):
+    px(g, x, y, FLASH)
+    px(g, x - 1, y, SPARK)
+    px(g, x + 1, y, SPARK)
+    px(g, x, y - 1, SPARK)
+    px(g, x, y + 1, SPARK)
+    if big:
+        px(g, x - 2, y, SPARK2)
+        px(g, x + 2, y, SPARK2)
+        px(g, x, y - 2, SPARK2)
+        px(g, x, y + 2, SPARK2)
+        px(g, x - 1, y - 1, SPARK2)
+        px(g, x + 1, y + 1, SPARK2)
+        px(g, x + 1, y - 1, SPARK2)
+        px(g, x - 1, y + 1, SPARK2)
+
+# Sprite top y so the boots sit on the mat.
+SPRITE_H = 22
+FLOOR_Y = MAT_Y - SPRITE_H  # 5
+
+# ---------------------------------------------------------------------------
+# Match timeline
+#
+# Builds a list of frames; each frame is a dict describing what to draw.
+# Wrestler positions are the sprite's left edge (20 wide). The left
+# wrestler faces right, the right wrestler faces left.
+# ---------------------------------------------------------------------------
+
+def build_match(a, b, winner_is_a, rng):
+    frames = []
+    ax = 1
+    bx = W - 21
+    a_vs_b = a["banner"] + " V " + b["banner"]
+    if text_w(a_vs_b) > W:
+        a_vs_b = a["banner"][:6] + " V " + b["banner"][:6]
+
+    def frame(**kw):
+        f = dict(ax = ax, bx = bx, apose = "stand", bpose = "stand", banner = None, flash = 0)
+        for k in kw:
+            f[k] = kw[k]
+        frames.append(f)
+
+    # Intro: corners, taunting, names up top.
+    for i in range(22):
+        taunt_a = "up" if (i // 5) % 2 == 0 else "stand"
+        taunt_b = "up" if ((i + 3) // 5) % 2 == 0 else "stand"
+        frame(apose = taunt_a, bpose = taunt_b, banner = a_vs_b, flash = 2)
+
+    # Walk to the middle. Fists meet when the sprites are 10 px apart... the
+    # punch arm reaches 4 px past the body, so stop with the bodies 12 apart.
+    meet_gap = 12
+    target_ax = (W - 40 - meet_gap) // 2
+    target_bx = target_ax + 20 + meet_gap
+    step = 0
+    for i in range(60):
+        if ax >= target_ax and bx <= target_bx:
+            break
+        if ax < target_ax:
+            ax += 1
+        if bx > target_bx:
+            bx -= 1
+        step += 1
+        walk = "walk1" if (step // 3) % 2 == 0 else "walk2"
+        frame(apose = walk, bpose = walk, flash = 0)
+    frame()
+    frame()
+
+    # The brawl: a few exchanges, the winner lands the last two.
+    n_hits = 5 + rng_int(rng, 3)
+    order = []
+    for i in range(n_hits):
+        order.append(rng_int(rng, 2) == 0)
+    order[-1] = winner_is_a
+    order[-2] = winner_is_a
+    for i in range(n_hits):
+        a_hits = order[i]
+        last = i == n_hits - 1
+        if a_hits:
+            frame(apose = "punch", bpose = "stand")
+            frame(apose = "punch", bpose = "hit", spark = (bx + 4, 12), big = last)
+            frame(apose = "punch", bpose = "hit", bx = bx + 1)
+            frame(apose = "stand", bpose = "hit", bx = bx + 1)
+            frame(apose = "stand", bpose = "stand" if not last else "hit", bx = bx + 1)
+            bx += 1
+            frame()
+            frame()
+        else:
+            frame(bpose = "punch", apose = "stand")
+            frame(bpose = "punch", apose = "hit", spark = (ax + 15, 12), big = last)
+            frame(bpose = "punch", apose = "hit", ax = ax - 1)
+            frame(bpose = "stand", apose = "hit", ax = ax - 1)
+            frame(bpose = "stand", apose = "stand" if not last else "hit", ax = ax - 1)
+            ax -= 1
+            frame()
+            frame()
+
+        # Drift back to the middle a little so nobody ends up in the corner.
+        if i < n_hits - 1 and (bx - ax) > 20 + meet_gap + 2:
+            if a_hits:
+                ax += 1
+                frame(apose = "walk1", flash = 0)
+                ax += 1
+                frame(apose = "walk2", flash = 0)
+            else:
+                bx -= 1
+                frame(bpose = "walk1", flash = 0)
+                bx -= 1
+                frame(bpose = "walk2", flash = 0)
+
+    # The fall: the loser drops flat, feet toward the winner. The lying
+    # sprite is 26 wide; the ref kneels behind the torso.
+    if winner_is_a:
+        down_x = bx - 6
+    else:
+        down_x = ax
+    ref_x = down_x + 6
+    frame(apose = "stand" if winner_is_a else "hit", bpose = "hit" if winner_is_a else "stand", flash = 1)
+    for i in range(3):
+        frame(down = down_x, flash = 2)
+    for i in range(2):
+        frame(down = down_x, flash = 2, bounce = 1)
+    for i in range(4):
+        frame(down = down_x, flash = 1)
+
+    # Ref counts: hand up, then slap, three times, with the digit popping.
+    for n in range(3):
+        for i in range(3):
+            frame(down = down_x, ref = "up", refx = ref_x, flash = 1)
+        for i in range(4):
+            frame(down = down_x, ref = "down", refx = ref_x, count = str(n + 1), flash = 1)
+    for i in range(3):
+        frame(down = down_x, ref = "up", refx = ref_x, flash = 2)
+
+    # Winner's pose, crowd goes off.
+    win_banner = (a["banner"] if winner_is_a else b["banner"]) + " WINS!"
+    for i in range(36):
+        up = "up" if (i // 4) % 2 == 0 else "stand"
+        if winner_is_a:
+            frame(down = down_x, apose = up, banner = win_banner, flash = 4, ref = "up", refx = ref_x)
+        else:
+            frame(down = down_x, bpose = up, banner = win_banner, flash = 4, ref = "up", refx = ref_x)
+
+    return frames
+
+def render_match(a, b, winner_is_a, rng, salt, show_crowd):
+    frames = build_match(a, b, winner_is_a, rng)
+    cache = {}
+
+    def sprite(wr, pose, flip):
+        key = wr["name"] + pose + str(flip)
+        if key not in cache:
+            cache[key] = compose(wr, pose, flip)
+        return cache[key]
+
+    a_down = lying(a, True)  # the loser's head points away from the winner
+    b_down = lying(b, False)
+    ref_up = ref_sprite(REF_KNEEL_UP, True)
+    ref_dn = ref_sprite(REF_KNEEL_DOWN, True)
+    ref_up_l = ref_sprite(REF_KNEEL_UP, False)
+    ref_dn_l = ref_sprite(REF_KNEEL_DOWN, False)
+
+    out = []
+    for i in range(len(frames)):
+        f = frames[i]
+        g = new_grid()
+        if show_crowd:
+            draw_crowd(g, i, salt, f["flash"])
+        draw_ring(g)
+
+        down = f.get("down")
+        if down != None:
+            # The loser is flat on the mat with the ref kneeling behind him;
+            # the winner stands where he landed the last punch.
+            lie = b_down if winner_is_a else a_down
+            ref = f.get("ref")
+            if ref != None:
+                rs = ref_up if winner_is_a else ref_up_l
+                if ref == "down":
+                    rs = ref_dn if winner_is_a else ref_dn_l
+                blit(g, rs, f["refx"], MAT_Y - 10 - 6)
+                if f.get("count") != None:
+                    # Count pops above the ref's head on a black card.
+                    dx = max(1, min(W - 6, f["refx"] + 4))
+                    rect(g, dx - 1, 2, 7, 9, BLACK)
+                    digit5(g, dx, 3, f["count"], TEXT_WHITE)
+            blit(g, lie, down, MAT_Y - len(lie) - f.get("bounce", 0))
+            if winner_is_a:
+                blit(g, sprite(a, f["apose"], False), f["ax"], FLOOR_Y)
+            else:
+                blit(g, sprite(b, f["bpose"], True), f["bx"], FLOOR_Y)
+        else:
+            blit(g, sprite(a, f["apose"], False), f["ax"], FLOOR_Y)
+            blit(g, sprite(b, f["bpose"], True), f["bx"], FLOOR_Y)
+            sp = f.get("spark")
+            if sp != None:
+                draw_spark(g, sp[0], sp[1], f.get("big", False))
+
+        if f["banner"] != None:
+            draw_banner(g, f["banner"], TEXT)
+        out.append(flush(g))
+    return out
+
+# ---------------------------------------------------------------------------
+# Parade: the roster walks across the ring
+# ---------------------------------------------------------------------------
+
+PARADE_N = 3  # wrestlers per render
+PARADE_GAP = 26  # px between them
+
+def render_parade(salt, show_crowd, start):
+    """A line of wrestlers walks right to left across the ring; the banner
+    names whoever is nearest the middle."""
+    out = []
+    picks = [ROSTER[(start + k) % len(ROSTER)] for k in range(PARADE_N)]
+    walk = [[compose(wr, "walk1", True), compose(wr, "walk2", True)] for wr in picks]
+    total = W + PARADE_GAP * (PARADE_N - 1) + 20
+    for i in range(total):
+        g = new_grid()
+        if show_crowd:
+            draw_crowd(g, i, salt, 1)
+        draw_ring(g)
+        nearest = None
+        best = W
+        for k in range(PARADE_N):
+            x = W - i + PARADE_GAP * k
+            if x > -20 and x < W:
+                blit(g, walk[k][(i // 3) % 2], x, FLOOR_Y)
+                d = abs(x + 10 - W // 2)
+                if d < best:
+                    best = d
+                    nearest = picks[k]
+        if nearest != None:
+            name = nearest["name"] if text_w(nearest["name"]) <= W else nearest["banner"]
+            draw_banner(g, name, TEXT)
+        out.append(flush(g))
+    return out
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
+def pick(value, rng, avoid):
+    if value != "random":
+        i = int(value)
+        if i >= 0 and i < len(ROSTER):
+            return i
+    for _ in range(20):
+        i = rng_int(rng, len(ROSTER))
+        if i != avoid:
+            return i
+    return (avoid + 1) % len(ROSTER)
+
+def main(config):
+    mode = config.str("mode", "match")
+    show_crowd = config.bool("crowd", True)
+    seed = int(time.now().unix) ^ random.number(0, 1000000)
+    rng = rng_new(seed)
+    salt = rng_int(rng, 100000)
+
+    if config.str("debug", "") == "roster":
+        frames = []
+        for k in range(0, len(ROSTER), 3):
+            for pose in ["stand", "up"]:
+                g = new_grid()
+                draw_ring(g)
+                for j in range(3):
+                    if k + j < len(ROSTER):
+                        blit(g, compose(ROSTER[k + j], pose, j == 2), 1 + j * 21, FLOOR_Y)
+                frames.append(flush(g))
+            g = new_grid()
+            draw_ring(g)
+            for j in range(2):
+                if k + j < len(ROSTER):
+                    blit(g, lying(ROSTER[k + j], j == 0), 2 + j * 32, MAT_Y - 9)
+            frames.append(flush(g))
+        return render.Root(delay = 1000, child = render.Animation(children = frames))
+
+    if mode == "parade":
+        start = rng_int(rng, len(ROSTER))
+        frames = render_parade(salt, show_crowd, start)
+    else:
+        ia = pick(config.str("wrestler1", "random"), rng, -1)
+        ib = pick(config.str("wrestler2", "random"), rng, ia)
+        winner = config.str("winner", "random")
+        if winner == "1":
+            winner_is_a = True
+        elif winner == "2":
+            winner_is_a = False
+        else:
+            winner_is_a = rng_int(rng, 2) == 0
+        frames = render_match(ROSTER[ia], ROSTER[ib], winner_is_a, rng, salt, show_crowd)
+
+    return render.Root(
+        delay = FRAME_MS,
+        show_full_animation = True,
+        child = render.Animation(children = frames),
+    )
+
+def get_schema():
+    return schema.Schema(
+        version = "1",
+        fields = [
+            schema.Dropdown(
+                id = "mode",
+                name = "Mode",
+                desc = "A full match, or the roster walking across the ring.",
+                icon = "gamepad",
+                default = "match",
+                options = [
+                    schema.Option(display = "Match", value = "match"),
+                    schema.Option(display = "Parade", value = "parade"),
+                ],
+            ),
+            schema.Dropdown(
+                id = "wrestler1",
+                name = "Wrestler 1",
+                desc = "Left corner.",
+                icon = "user",
+                default = "random",
+                options = roster_options(),
+            ),
+            schema.Dropdown(
+                id = "wrestler2",
+                name = "Wrestler 2",
+                desc = "Right corner.",
+                icon = "user",
+                default = "random",
+                options = roster_options(),
+            ),
+            schema.Dropdown(
+                id = "winner",
+                name = "Winner",
+                desc = "Who gets the three count.",
+                icon = "trophy",
+                default = "random",
+                options = [
+                    schema.Option(display = "Random", value = "random"),
+                    schema.Option(display = "Wrestler 1", value = "1"),
+                    schema.Option(display = "Wrestler 2", value = "2"),
+                ],
+            ),
+            schema.Toggle(
+                id = "crowd",
+                name = "Crowd",
+                desc = "Show the crowd and flash bulbs above the ring.",
+                icon = "users",
+                default = True,
+            ),
+        ],
+    )

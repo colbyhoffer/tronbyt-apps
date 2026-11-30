@@ -1,0 +1,12 @@
+id: wwf_8bit
+name: 8-Bit Wrestling
+summary: Pixel wrestlers brawl in the ring
+desc: Two 8-bit wrestlers from a roster of twenty late-80s WWF lookalikes walk out of their corners, trade punches, one goes down flat, the ref counts the pin and the winner poses while the crowd flashes. Or send the roster on a parade across the ring.
+author: colbyhoffer
+fileName: wwf_8bit.star
+packageName: wwf_8bit
+category: art
+tags:
+  - wrestling
+  - pixelart
+  - animation
