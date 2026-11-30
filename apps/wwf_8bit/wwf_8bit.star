@@ -1043,7 +1043,7 @@ def compose(wr, pose, flip, props = True):
             out.append(None if ch == "." else pal[ch])
         sprite.append(out)
     overlay(sprite, pal, wr["head"], 6 + HEAD_DX.get(pose, 0), 0)
-    if "chest" in wr and pose != "punch":
+    if "chest" in wr:
         overlay(sprite, pal, wr["chest"], 6, 10)
     if "legs" in wr:
         # Kilt pattern over the leg rows, only where the template has legs.
@@ -1090,6 +1090,18 @@ def lying(wr, head_left):
             c = up[x][6 + 8 - y]
             if c != None:
                 sprite[y][x] = c
+
+    # Chest overlay (singlet, chains, snake) squashed onto the lying torso:
+    # standing rows (shoulders to waist) run along cols 9-16, standing
+    # cols across the 5 rows of the torso.
+    if "chest" in wr:
+        chest = wr["chest"]
+        for i in range(5):
+            for j in range(8):
+                ch = chest[j][(i * 8) // 5]
+                if ch != ".":
+                    sprite[3 + i][9 + j] = pal.get(ch, "#ff00ff")
+
     if not head_left:
         sprite = [list(reversed(r)) for r in sprite]
     return sprite
