@@ -95,6 +95,30 @@ Setup (needs a Tronbyt server build with **Settings → OAuth Clients**, merged 
 
 For local `pixlet serve` there is an "Access token (manual)" field.
 
+### 8-Bit Wrestling (`apps/wwf_8bit`)
+
+A pixel-art squared circle on the 64x32 display. Two wrestlers from a roster of twenty late-80s / early-90s
+WWF lookalikes (Hogan, Macho Man, Warrior, Andre, Piper, Jake, Hacksaw, Bret, Boss Man, Sheik, Slaughter,
+Mr. Perfect, DiBiase, Honky Tonk, Rude, Undertaker, Hawk, JYD, Bulldog, Bam Bam) walk out of their corners,
+trade punches, then the winner hoists the loser overhead for a press slam, the ref counts the pin and the
+winner poses while the crowd flashes. A match runs about 11 seconds.
+
+Modes:
+
+- **Match** (default) — pick both wrestlers (or Random) and who wins (random / wrestler 1 / wrestler 2).
+  Random picks and the punch order change every render, so it's a new card each time.
+- **Parade** — three wrestlers walk across the ring, one after another, with each name in the banner.
+
+Every wrestler shares the same 20x22 body templates, one per pose (stand, two walk frames, punch, hit,
+arms up); the knocked-out pose is a side-view body with the standing head turned to face the lights.
+A wrestler is a palette (skin, hair, trunks, legs, boots, wrists, chest, arms) plus small overlays: a 9x9
+head grid for hair, hats, shades, face paint and facial hair, an 8x8 chest grid for singlets, chains and
+Damien, and optional props (Hacksaw's 2x4). Facing is a row mirror. Everything is drawn into a pixel grid
+and flushed as `render.Box` runs, one grid per frame. `pixlet render apps/wwf_8bit/wwf_8bit.star debug=roster`
+renders a contact sheet of the whole roster.
+
+Options: mode, wrestler 1, wrestler 2, winner, crowd on/off. No API key needed.
+
 ## Development
 
 
@@ -103,6 +127,7 @@ pixlet serve apps/setlist/setlist.star
 pixlet serve apps/tceq_alerts/tceq_alerts.star
 pixlet serve apps/readwise_quote/readwise_quote.star
 pixlet serve apps/oura/oura.star
+pixlet serve apps/wwf_8bit/wwf_8bit.star
 ```
 
 Renders live at http://localhost:8080 with a config form.
