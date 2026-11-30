@@ -56,6 +56,12 @@ SPARK = "#fff060"
 SPARK2 = "#ff8020"
 TEXT = "#ffd040"
 TEXT_WHITE = "#f0f0f0"
+CAB_RED = "#d82020"  # cabinet red for the block type
+CAB_BLUE = "#101860"  # title-card blue
+STAR = "#2838a0"
+CYAN = "#50dcff"
+HP_TRACK = "#600808"
+HP_FILL = "#d82020"
 REF_SKIN = "#e8b890"
 
 # ---------------------------------------------------------------------------
@@ -100,6 +106,7 @@ F3 = {
     "8": "010101010101010",
     "9": "010101011001110",
     "!": "010010010000010",
+    "?": "111001011000010",
     "'": "010010000000000",
     ".": "000000000000010",
     "-": "000000111000000",
@@ -563,6 +570,7 @@ ROSTER = [
     dict(
         name = "BIG BOSS MAN",
         banner = "BOSS MAN",
+        tag = "BOSSMAN",
         pal = dict(S = SKIN_FAIR, H = "#2a1a10", M = "#2a1a10", C = "#3050c0", A = "#3050c0", T = "#181818", t = "#f0c020", L = "#181818", B = "#181818"),
         head = [
             ".........",
@@ -868,6 +876,82 @@ def digit5(g, x, y, ch, c):
             if glyph[j * 5 + i] == "1":
                 px(g, x + i, y + j, c)
 
+# 5x7 arcade block caps for the title cards and the FIGHT! / PINFALL! / WINNER
+# flashes. 35 chars per glyph, rows top to bottom.
+F7 = {
+    "A": "01110100011000111111100011000110001",
+    "B": "11110100011000111110100011000111110",
+    "C": "01111100001000010000100001000001111",
+    "D": "11110100011000110001100011000111110",
+    "E": "11111100001000011110100001000011111",
+    "F": "11111100001000011110100001000010000",
+    "G": "01111100001000010111100011000101111",
+    "H": "10001100011000111111100011000110001",
+    "I": "11111001000010000100001000010011111",
+    "J": "00111000010000100001000011000101110",
+    "K": "10001100101010011000101001001010001",
+    "L": "10000100001000010000100001000011111",
+    "M": "10001110111010110101100011000110001",
+    "N": "10001110011010110011100011000110001",
+    "O": "01110100011000110001100011000101110",
+    "P": "11110100011000111110100001000010000",
+    "Q": "01110100011000110001101011001001101",
+    "R": "11110100011000111110101001001010001",
+    "S": "01111100001000001110000010000111110",
+    "T": "11111001000010000100001000010000100",
+    "U": "10001100011000110001100011000101110",
+    "V": "10001100011000110001100010101000100",
+    "W": "10001100011000110101101011101110001",
+    "X": "10001100010101000100010101000110001",
+    "Y": "10001100010101000100001000010000100",
+    "Z": "11111000010001000100010001000011111",
+    "!": "00100001000010000100001000000000100",
+    "?": "01110100010000100010001000000000100",
+    "-": "00000000000000011111000000000000000",
+    ".": "00000000000000000000000000000000100",
+    " ": "00000000000000000000000000000000000",
+}
+
+def text7_w(s):
+    n = len([c for c in s.codepoints()])
+    return 6 * n - 1 if n > 0 else 0
+
+def text7(g, x, y, s, face, shadow):
+    """5x7 block text with a 1px black outline and a drop shadow down-right."""
+    cx = x
+    glyphs = []
+    for ch in s.codepoints():
+        glyphs.append(F7.get(ch.upper()) or F7[" "])
+
+    # Outline + shadow first, then the face, so faces are never covered.
+    for n in range(len(glyphs)):
+        glyph = glyphs[n]
+        gx = cx + n * 6
+        for j in range(7):
+            for i in range(5):
+                if glyph[j * 5 + i] == "1":
+                    for dx in [-1, 0, 1]:
+                        for dy in [-1, 0, 1]:
+                            px(g, gx + i + dx, y + j + dy, BLACK)
+                    px(g, gx + i + 2, y + j + 2, BLACK)
+    for n in range(len(glyphs)):
+        glyph = glyphs[n]
+        gx = cx + n * 6
+        for j in range(7):
+            for i in range(5):
+                if glyph[j * 5 + i] == "1":
+                    px(g, gx + i + 1, y + j + 1, shadow)
+    for n in range(len(glyphs)):
+        glyph = glyphs[n]
+        gx = cx + n * 6
+        for j in range(7):
+            for i in range(5):
+                if glyph[j * 5 + i] == "1":
+                    px(g, gx + i, y + j, face)
+
+def text7_c(g, cx, y, s, face, shadow):
+    text7(g, cx - text7_w(s) // 2, y, s, face, shadow)
+
 def blit(g, sprite, x, y):
     """Draw a sprite (list of rows of color-or-None) with its top-left at (x, y)."""
     for j in range(len(sprite)):
@@ -1082,6 +1166,96 @@ def draw_spark(g, x, y, big):
         px(g, x + 1, y - 1, SPARK2)
         px(g, x - 1, y + 1, SPARK2)
 
+# ---------------------------------------------------------------------------
+# Arcade screens: title cards, HUD, big flashes
+# ---------------------------------------------------------------------------
+
+def draw_stars(g, salt):
+    rect(g, 0, 0, W, H, CAB_BLUE)
+    for y in range(H):
+        for x in range(W):
+            if hash32(x, y, salt + 3) % 37 == 0:
+                px(g, x, y, STAR)
+
+def head_sprite(wr, scale):
+    """The wrestler's 9x9 head region (cols 6-14, rows 0-8 of the standing sprite)."""
+    up = compose(wr, "stand", False, props = False)
+    out = []
+    for j in range(9):
+        row = []
+        for i in range(9):
+            c = up[j][6 + i]
+            for _ in range(scale):
+                row.append(c)
+        for _ in range(scale):
+            out.append(row)
+    return out
+
+def draw_attract(g, frame, salt, start):
+    """INSERT COIN title card with a strip of roster portraits along the bottom."""
+    draw_stars(g, salt)
+    text_c(g, W // 2, 1, "8-BIT", CYAN)
+    text7_c(g, W // 2, 7, "WRESTLING", CAB_RED, TEXT)
+    if (frame // 6) % 2 == 0:
+        text_c(g, W // 2, 17, "INSERT COIN", TEXT)
+    for k in range(7):
+        wr = ROSTER[(start + k + frame // 6) % len(ROSTER)]
+        blit(g, head_sprite(wr, 1), 1 + k * 9, 23)
+
+def draw_versus(g, frame, salt, a, b):
+    """Main-event card: 2x portraits in gold frames, VS with a lightning bolt."""
+    draw_stars(g, salt)
+    text_c(g, W // 2, 0, "MAIN EVENT", TEXT)
+    for side in range(2):
+        wr = a if side == 0 else b
+        x = 3 if side == 0 else 43
+        rect(g, x - 1, 3, 20, 20, TEXT)
+        rect(g, x, 4, 18, 18, "#182078")
+        head = head_sprite(wr, 2)
+        if side == 1:
+            head = [list(reversed(r)) for r in head]
+        blit(g, head, x, 4)
+        name = hud_name(wr)
+        nx = max(0, min(W - text_w(name), x + 9 - text_w(name) // 2))
+        text(g, nx, 24, name, TEXT_WHITE)
+    text7(g, 26, 10, "V", CAB_RED, TEXT)
+    text7(g, 33, 10, "S", CAB_RED, TEXT)
+    if frame % 2 == 0:
+        for pt in [(32, 5), (32, 6), (31, 7), (31, 8), (32, 9), (33, 18), (32, 19), (32, 20), (31, 21), (31, 22)]:
+            px(g, pt[0], pt[1], CYAN)
+
+def hud_name(wr):
+    """Banner name, at most 7 chars so two fit either side of the counter."""
+    n = wr.get("tag", wr["banner"])
+    return n[:7]
+
+def draw_hud(g, a, b, hp_a, hp_b, clock, blink_a, blink_b):
+    """Top 7 rows: names in the corners, health bars draining toward the middle, a counter."""
+    rect(g, 0, 0, W, 7, BLACK)
+    text(g, 0, 0, hud_name(a), TEXT)
+    text(g, W - text_w(hud_name(b)), 0, hud_name(b), TEXT)
+    text(g, 29, 2, clock, TEXT_WHITE)
+    for side in range(2):
+        hp = hp_a if side == 0 else hp_b
+        x = 1 if side == 0 else 38
+        track = HP_TRACK
+        if (blink_a if side == 0 else blink_b):
+            track = BLACK
+        rect(g, x, 5, 25, 2, track)
+        fill = int(25 * hp + 0.5)
+        if hp > 0 and fill < 1:
+            fill = 1
+        if fill > 25:
+            fill = 25
+        if fill > 0:
+            if side == 0:
+                rect(g, x, 5, fill, 2, HP_FILL)
+            else:
+                rect(g, x + 25 - fill, 5, fill, 2, HP_FILL)
+        cap = x - 1 if side == 0 else x + 25
+        px(g, cap, 5, TEXT_WHITE)
+        px(g, cap, 6, TEXT_WHITE)
+
 # Sprite top y so the boots sit on the mat.
 SPRITE_H = 22
 FLOOR_Y = MAT_Y - SPRITE_H  # 5
@@ -1091,31 +1265,49 @@ FLOOR_Y = MAT_Y - SPRITE_H  # 5
 #
 # Builds a list of frames; each frame is a dict describing what to draw.
 # Wrestler positions are the sprite's left edge (20 wide). The left
-# wrestler faces right, the right wrestler faces left.
+# wrestler faces right, the right wrestler faces left. In arcade mode the
+# top band is the HUD (hp, clock) instead of the crowd + name banner, and
+# title cards bracket the bout. Budget: the whole loop stays under 150
+# frames (15 s at 100 ms).
 # ---------------------------------------------------------------------------
 
-def build_match(a, b, winner_is_a, rng):
+HP_NOTCH = 0.16  # health lost per punch taken
+
+def build_match(a, b, winner_is_a, rng, arcade):
     frames = []
     ax = 1
     bx = W - 21
+    hp = [1.0, 1.0]
+    clock = [59]
     a_vs_b = a["banner"] + " V " + b["banner"]
     if text_w(a_vs_b) > W:
         a_vs_b = a["banner"][:6] + " V " + b["banner"][:6]
 
     def frame(**kw):
-        f = dict(ax = ax, bx = bx, apose = "stand", bpose = "stand", banner = None, flash = 0)
+        f = dict(ax = ax, bx = bx, apose = "stand", bpose = "stand", banner = None, flash = 0, hp = (hp[0], hp[1]), clock = str(clock[0]))
         for k in kw:
             f[k] = kw[k]
         frames.append(f)
+        if len(frames) % 10 == 0 and clock[0] > 0 and f.get("down") == None:
+            clock[0] -= 1
 
-    # Intro: corners, taunting, names up top.
-    for i in range(22):
+    # Title cards.
+    if arcade:
+        for i in range(12):
+            frame(screen = "attract", si = i)
+        for i in range(12):
+            frame(screen = "versus", si = i)
+        clock[0] = 59
+
+    # Intro: corners, taunting, names up top (classic) or the HUD (arcade).
+    intro = 8 if arcade else 22
+    for i in range(intro):
         taunt_a = "up" if (i // 5) % 2 == 0 else "stand"
         taunt_b = "up" if ((i + 3) // 5) % 2 == 0 else "stand"
         frame(apose = taunt_a, bpose = taunt_b, banner = a_vs_b, flash = 2)
 
-    # Walk to the middle. Fists meet when the sprites are 10 px apart... the
-    # punch arm reaches 4 px past the body, so stop with the bodies 12 apart.
+    # Walk to the middle. The punch arm reaches 4 px past the body, so stop
+    # with the bodies 12 apart.
     meet_gap = 12
     target_ax = (W - 40 - meet_gap) // 2
     target_bx = target_ax + 20 + meet_gap
@@ -1130,12 +1322,16 @@ def build_match(a, b, winner_is_a, rng):
         step += 1
         walk = "walk1" if (step // 3) % 2 == 0 else "walk2"
         frame(apose = walk, bpose = walk, flash = 0)
-    frame()
-    frame()
+    if arcade:
+        for i in range(6):
+            frame(big = ("FIGHT!", 12, TEXT if i % 2 == 0 else TEXT_WHITE, CAB_RED))
+    else:
+        frame()
+        frame()
 
     # The brawl: a few exchanges, the winner lands the last punch, then
     # finishes with the body slam.
-    n_hits = 4 + rng_int(rng, 3)
+    n_hits = 4 + rng_int(rng, 2 if arcade else 3)
     order = []
     for i in range(n_hits):
         order.append(rng_int(rng, 2) == 0)
@@ -1144,6 +1340,7 @@ def build_match(a, b, winner_is_a, rng):
         a_hits = order[i]
         if a_hits:
             frame(apose = "punch", bpose = "stand")
+            hp[1] = max(0.08, hp[1] - HP_NOTCH)
             frame(apose = "punch", bpose = "hit", spark = (bx + 4, 12))
             frame(apose = "punch", bpose = "hit", bx = bx + 1)
             frame(apose = "stand", bpose = "hit", bx = bx + 1)
@@ -1153,6 +1350,7 @@ def build_match(a, b, winner_is_a, rng):
             frame()
         else:
             frame(bpose = "punch", apose = "stand")
+            hp[0] = max(0.08, hp[0] - HP_NOTCH)
             frame(bpose = "punch", apose = "hit", spark = (ax + 15, 12))
             frame(bpose = "punch", apose = "hit", ax = ax - 1)
             frame(bpose = "stand", apose = "hit", ax = ax - 1)
@@ -1195,7 +1393,6 @@ def build_match(a, b, winner_is_a, rng):
         else:
             frame(bpose = walk)
     frame()
-    frame()
 
     def wx():
         return ax if winner_is_a else bx
@@ -1211,7 +1408,7 @@ def build_match(a, b, winner_is_a, rng):
     for i in range(30):
         land = wx() + (18 if winner_is_a else -24)
         fits = land >= 0 and land + 26 <= W
-        if fits and hold >= 6:
+        if fits and hold >= 5:
             break
         if not fits:
             if winner_is_a:
@@ -1221,39 +1418,57 @@ def build_match(a, b, winner_is_a, rng):
         hold += 1
         frame(lie = (wx() - 3, 0), wpose = "lift", flash = 2)
 
-    # The slam.
+    # The slam empties the loser's bar.
     frame(lie = (wx() + 10 * d, 6), wpose = "stand", flash = 2)
     frame(lie = (wx() + 17 * d - (0 if winner_is_a else 6), 13), wpose = "stand", flash = 2)
+    if winner_is_a:
+        hp[1] = 0.0
+    else:
+        hp[0] = 0.0
     down_x = wx() + (18 if winner_is_a else -24)
     ref_x = down_x + 6
-    frame(down = down_x, flash = 6, sparks = [(down_x + 1, MAT_Y - 2), (down_x + 24, MAT_Y - 2), (down_x + 12, MAT_Y - 1)], big = True)
+    frame(down = down_x, flash = 6, sparks = [(down_x + 1, MAT_Y - 2), (down_x + 24, MAT_Y - 2), (down_x + 12, MAT_Y - 1)], big_spark = True)
     frame(down = down_x, flash = 6, bounce = 2, sparks = [(down_x - 1, MAT_Y - 4), (down_x + 26, MAT_Y - 4)])
     frame(down = down_x, flash = 4, bounce = 1)
-    for i in range(6):
+    for i in range(4):
         frame(down = down_x, flash = 2)
 
     # Ref counts: hand up, then slap, three times, with the digit popping.
+    # The loser's empty bar blinks while he is counted.
+    k = 0
     for n in range(3):
+        for i in range(2):
+            frame(down = down_x, ref = "up", refx = ref_x, flash = 1, blink = k % 2 == 0)
+            k += 1
         for i in range(3):
-            frame(down = down_x, ref = "up", refx = ref_x, flash = 1)
-        for i in range(4):
-            frame(down = down_x, ref = "down", refx = ref_x, count = str(n + 1), flash = 1)
-    for i in range(3):
-        frame(down = down_x, ref = "up", refx = ref_x, flash = 2)
+            frame(down = down_x, ref = "down", refx = ref_x, count = str(n + 1), flash = 1, blink = k % 2 == 0)
+            k += 1
+    if arcade:
+        for i in range(8):
+            frame(down = down_x, ref = "up", refx = ref_x, flash = 2, big = ("PINFALL!", 11, TEXT if i % 2 == 0 else TEXT_WHITE, CAB_RED))
+    else:
+        for i in range(3):
+            frame(down = down_x, ref = "up", refx = ref_x, flash = 2)
 
-    # Winner's pose, crowd goes off.
+    # Winner's pose. Arcade: WINNER in the HUD band and CONTINUE? 9..0 on the apron.
     win_banner = (a["banner"] if winner_is_a else b["banner"]) + " WINS!"
-    for i in range(36):
+    n_win = 28 if arcade else 36
+    for i in range(n_win):
         up = "up" if (i // 4) % 2 == 0 else "stand"
+        extra = dict(down = down_x, banner = win_banner, flash = 4, ref = "up", refx = ref_x)
+        if arcade:
+            extra["winner"] = True
+            extra["apron"] = "CONTINUE? " + str(9 - (i * 10) // n_win)
         if winner_is_a:
-            frame(down = down_x, apose = up, banner = win_banner, flash = 4, ref = "up", refx = ref_x)
+            extra["apose"] = up
         else:
-            frame(down = down_x, bpose = up, banner = win_banner, flash = 4, ref = "up", refx = ref_x)
+            extra["bpose"] = up
+        frame(**extra)
 
     return frames
 
-def render_match(a, b, winner_is_a, rng, salt, show_crowd):
-    frames = build_match(a, b, winner_is_a, rng)
+def render_match(a, b, winner_is_a, rng, salt, show_crowd, arcade):
+    frames = build_match(a, b, winner_is_a, rng, arcade)
     cache = {}
 
     def sprite(wr, pose, flip):
@@ -1268,19 +1483,31 @@ def render_match(a, b, winner_is_a, rng, salt, show_crowd):
     ref_dn = ref_sprite(REF_KNEEL_DOWN, True)
     ref_up_l = ref_sprite(REF_KNEEL_UP, False)
     ref_dn_l = ref_sprite(REF_KNEEL_DOWN, False)
+    attract_start = rng_int(rng, len(ROSTER))
 
     out = []
     for i in range(len(frames)):
         f = frames[i]
         g = new_grid()
-        if show_crowd:
+
+        screen = f.get("screen")
+        if screen == "attract":
+            draw_attract(g, f["si"], salt, attract_start)
+            out.append(flush(g))
+            continue
+        if screen == "versus":
+            draw_versus(g, f["si"], salt, a, b)
+            out.append(flush(g))
+            continue
+
+        if show_crowd and not arcade:
             draw_crowd(g, i, salt, f["flash"])
         draw_ring(g)
 
         down = f.get("down")
         if down != None:
             # The loser is flat on the mat with the ref kneeling behind him;
-            # the winner stands where he landed the last punch.
+            # the winner stands where he dropped him.
             lie = b_down if winner_is_a else a_down
             ref = f.get("ref")
             if ref != None:
@@ -1291,8 +1518,8 @@ def render_match(a, b, winner_is_a, rng, salt, show_crowd):
                 if f.get("count") != None:
                     # Count pops above the ref's head on a black card.
                     dx = max(1, min(W - 6, f["refx"] + 4))
-                    rect(g, dx - 1, 2, 7, 9, BLACK)
-                    digit5(g, dx, 3, f["count"], TEXT_WHITE)
+                    rect(g, dx - 1, 7, 7, 9, BLACK)
+                    digit5(g, dx, 8, f["count"], TEXT_WHITE)
             blit(g, lie, down, MAT_Y - len(lie) - f.get("bounce", 0))
             if winner_is_a:
                 blit(g, sprite(a, f["apose"], False), f["ax"], FLOOR_Y)
@@ -1312,11 +1539,25 @@ def render_match(a, b, winner_is_a, rng, salt, show_crowd):
             blit(g, sprite(b, f["bpose"], True), f["bx"], FLOOR_Y + f.get("by", 0))
             sp = f.get("spark")
             if sp != None:
-                draw_spark(g, sp[0], sp[1], f.get("big", False))
+                draw_spark(g, sp[0], sp[1], False)
         for sp in f.get("sparks", []):
-            draw_spark(g, sp[0], sp[1], f.get("big", False))
+            draw_spark(g, sp[0], sp[1], f.get("big_spark", False))
 
-        if f["banner"] != None:
+        if arcade:
+            if f.get("winner"):
+                rect(g, 0, 0, W, 7, BLACK)
+                text7_c(g, W // 2, 0, "WINNER", TEXT if (i // 3) % 2 == 0 else TEXT_WHITE, CAB_RED)
+            else:
+                blink = f.get("blink", False)
+                draw_hud(g, a, b, f["hp"][0], f["hp"][1], f["clock"], blink and not winner_is_a, blink and winner_is_a)
+            big = f.get("big")
+            if big != None:
+                text7_c(g, W // 2, big[1], big[0], big[2], big[3])
+            apron = f.get("apron")
+            if apron != None:
+                rect(g, 0, MAT_Y, W, H - MAT_Y, BLACK)
+                text_c(g, W // 2, MAT_Y, apron, TEXT_WHITE)
+        elif f["banner"] != None:
             draw_banner(g, f["banner"], TEXT)
         out.append(flush(g))
     return out
@@ -1374,6 +1615,7 @@ def pick(value, rng, avoid):
 def main(config):
     mode = config.str("mode", "match")
     show_crowd = config.bool("crowd", True)
+    arcade = config.bool("arcade", True)
     seed = int(time.now().unix) ^ random.number(0, 1000000)
     rng = rng_new(seed)
     salt = rng_int(rng, 100000)
@@ -1409,7 +1651,7 @@ def main(config):
             winner_is_a = False
         else:
             winner_is_a = rng_int(rng, 2) == 0
-        frames = render_match(ROSTER[ia], ROSTER[ib], winner_is_a, rng, salt, show_crowd)
+        frames = render_match(ROSTER[ia], ROSTER[ib], winner_is_a, rng, salt, show_crowd, arcade)
 
     return render.Root(
         delay = FRAME_MS,
@@ -1461,9 +1703,16 @@ def get_schema():
                 ],
             ),
             schema.Toggle(
+                id = "arcade",
+                name = "Arcade screens",
+                desc = "Insert-coin and versus cards, health bars, FIGHT! / PINFALL! flashes and a continue countdown. Off for the plain crowd-and-banner version.",
+                icon = "coins",
+                default = True,
+            ),
+            schema.Toggle(
                 id = "crowd",
                 name = "Crowd",
-                desc = "Show the crowd and flash bulbs above the ring.",
+                desc = "Crowd and flash bulbs above the ring (parade mode, and matches with arcade screens off).",
                 icon = "users",
                 default = True,
             ),

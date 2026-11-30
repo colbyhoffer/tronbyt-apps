@@ -97,11 +97,18 @@ For local `pixlet serve` there is an "Access token (manual)" field.
 
 ### 8-Bit Wrestling (`apps/wwf_8bit`)
 
-A pixel-art squared circle on the 64x32 display. Two wrestlers from a roster of twenty late-80s / early-90s
-WWF lookalikes (Hogan, Macho Man, Warrior, Andre, Piper, Jake, Hacksaw, Bret, Boss Man, Sheik, Slaughter,
-Mr. Perfect, DiBiase, Honky Tonk, Rude, Undertaker, Hawk, JYD, Bulldog, Bam Bam) walk out of their corners,
-trade punches, then the winner hoists the loser overhead for a press slam, the ref counts the pin and the
-winner poses while the crowd flashes. A match runs about 11 seconds.
+A pixel-art squared circle on the 64x32 display, dressed like a late-80s arcade cabinet. Two wrestlers from a
+roster of twenty WWF lookalikes (Hogan, Macho Man, Warrior, Andre, Piper, Jake, Hacksaw, Bret, Boss Man, Sheik,
+Slaughter, Mr. Perfect, DiBiase, Honky Tonk, Rude, Undertaker, Hawk, JYD, Bulldog, Bam Bam) go through a full
+bout in about 13 seconds:
+
+1. **Attract** — 8-BIT / WRESTLING in red block letters, blinking INSERT COIN, a scrolling strip of roster portraits
+2. **Versus** — 2x head portraits in gold frames, a big VS with a flickering bolt, MAIN EVENT
+3. **Match** — the top band is the HUD: names in the corners, red health bars draining toward the middle, a
+   countdown in the centre. FIGHT! flashes when they meet; each punch takes a notch off the receiver's bar
+4. **Slam** — the winner hoists the loser overhead for a press slam and drops him flat, emptying his bar
+5. **Pinfall** — the ref counts with the loser's bar blinking, then PINFALL! flashes over the ring
+6. **Winner** — WINNER in the band, the winner poses, CONTINUE? 9…0 counts down on the apron
 
 Modes:
 
@@ -110,14 +117,16 @@ Modes:
 - **Parade** — three wrestlers walk across the ring, one after another, with each name in the banner.
 
 Every wrestler shares the same 20x22 body templates, one per pose (stand, two walk frames, punch, hit,
-arms up); the knocked-out pose is a side-view body with the standing head turned to face the lights.
+arms up, lift); the knocked-out pose is a side-view body with the standing head turned to face the lights.
 A wrestler is a palette (skin, hair, trunks, legs, boots, wrists, chest, arms) plus small overlays: a 9x9
-head grid for hair, hats, shades, face paint and facial hair, an 8x8 chest grid for singlets, chains and
-Damien, and optional props (Hacksaw's 2x4). Facing is a row mirror. Everything is drawn into a pixel grid
-and flushed as `render.Box` runs, one grid per frame. `pixlet render apps/wwf_8bit/wwf_8bit.star debug=roster`
-renders a contact sheet of the whole roster.
+head grid for hair, hats, shades, face paint and facial hair (also the source of the portraits), an 8x8 chest
+grid for singlets, chains and Damien, and optional props (Hacksaw's 2x4). Facing is a row mirror. Text is a
+3x5 font plus a 5x7 block font with a black outline and drop shadow for the cabinet type. Everything is drawn
+into a pixel grid and flushed as `render.Box` runs, one grid per frame.
+`pixlet render apps/wwf_8bit/wwf_8bit.star debug=roster` renders a contact sheet of the whole roster.
 
-Options: mode, wrestler 1, wrestler 2, winner, crowd on/off. No API key needed.
+Options: mode, wrestler 1, wrestler 2, winner, arcade screens on/off (off gives the plain crowd-and-banner
+version), crowd on/off (parade, and matches without arcade screens). No API key needed.
 
 ## Development
 
