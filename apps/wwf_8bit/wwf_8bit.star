@@ -278,8 +278,36 @@ ARMS_UP = [
     ".......BBB.BBB......",
 ]
 
+# Holding the opponent overhead: like ARMS_UP with the fists at head height,
+# so a lying sprite at y = 0 rests on them and stays on screen.
+LIFT = [
+    "....................",
+    "....................",
+    "...SS..SSSSSSS..SS..",
+    "...SS..SSSSSSS..SS..",
+    "...WW..SSSSSSS..WW..",
+    "...WW..SSESESS..WW..",
+    "...AA..SSSSSSS..AA..",
+    "...AA..SSSSSSS..AA..",
+    "...AA...SSSSS...AA..",
+    "...AA....NNN....AA..",
+    "...AACCCCCCCCCCAA...",
+    "...AAACCCCCCCCAAA...",
+    "......CDDCCDDC......",
+    "......CCCCCCCC......",
+    "......CCDDDDCC......",
+    "......CCCCCCCC......",
+    "......TTTTTTTT......",
+    "......TTTttTTT......",
+    ".......LLL.LLL......",
+    ".......LLL.LLL......",
+    ".......BBB.BBB......",
+    ".......BBB.BBB......",
+]
+
 POSES = {
     "stand": STAND,
+    "lift": LIFT,
     "walk1": WALK1,
     "walk2": WALK2,
     "punch": PUNCH,
@@ -1175,8 +1203,8 @@ def build_match(a, b, winner_is_a, rng):
     # Feet leave the mat, then he goes horizontal and up.
     for i in range(2):
         frame(by = -3 if winner_is_a else 0, ay = 0 if winner_is_a else -3, flash = 1)
-    frame(lie = (wx() + 10 - 13 + 5 * d, 10), wpose = "up", flash = 1)
-    frame(lie = (wx() - 3, 2), wpose = "up", flash = 2)
+    frame(lie = (wx() + 10 - 13 + 5 * d, 10), wpose = "lift", flash = 1)
+    frame(lie = (wx() - 3, 4), wpose = "lift", flash = 2)
 
     # Hold overhead; carry toward the middle until the landing fits.
     hold = 0
@@ -1191,7 +1219,7 @@ def build_match(a, b, winner_is_a, rng):
             else:
                 bx += 1
         hold += 1
-        frame(lie = (wx() - 3, -3), wpose = "up", flash = 2)
+        frame(lie = (wx() - 3, 0), wpose = "lift", flash = 2)
 
     # The slam.
     frame(lie = (wx() + 10 * d, 6), wpose = "stand", flash = 2)
