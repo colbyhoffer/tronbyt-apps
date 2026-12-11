@@ -1,7 +1,7 @@
 id: dallas_skyline
 name: Dallas Skyline
-summary: Downtown Dallas in line art
-desc: One-pixel line art of the downtown Dallas skyline, Reunion Tower to Fountain Place, with Bank of America Plaza in its argon green. Optional draw-in animation, twinkling window lights, and a small label.
+summary: Downtown Dallas line art with live weather
+desc: One-pixel line art of the downtown Dallas skyline, the Margaret Hunt Hill Bridge to Fountain Place, with Bank of America Plaza in its argon green. Live NWS weather on the sky (rain, lightning, snow, fog, heat shimmer), window lights that come on at local sunset, the temperature in the corner, and an optional draw-in animation. No API key.
 author: colbyhoffer
 fileName: dallas_skyline.star
 packageName: dallas_skyline
@@ -10,3 +10,4 @@ tags:
   - dallas
   - skyline
   - art
+  - weather
