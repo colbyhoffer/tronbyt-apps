@@ -176,11 +176,30 @@ Chase Tower (vaulted top with the keyhole), and Fountain Place (the glass prism,
 line). Turn the bridge off and the stepped Hyatt Regency takes its place beside Reunion, with Bank of
 America and Chase a column wider each.
 
+**Live weather** from the National Weather Service (no key) is overlaid on the sky, never on the lines:
+rain and drizzle fall as blue streaks behind the towers, heavy rain more and faster; thunderstorms add
+lightning, where the sky flashes, the towers drop to silhouette and a bolt comes down behind Bank of
+America (or Chase, alternating); snow, sleet and ice drift slowly; fog, mist and haze dim the outline to
+half; on a clear day at or above the shimmer threshold (default 95°F) the bottom third of the skyline
+wobbles a pixel and a haze band hovers over the ground. The NWS temperature sits in the top right corner.
+
+**Window lights** come on across the 20 minutes after local sunset, each window on its own cue, and stay
+on until sunrise (or set them to always / off). Sunrise and sunset come from Pixlet's `sunrise` module for
+the configured location, which defaults to downtown Dallas.
+
+Weather: `/points/{lat},{lon}` gives the nearest observation station (cached a day), whose
+`/observations/latest` (cached 10 min) gives the text description and temperature. If the fetch fails the
+skyline renders with no weather and no temperature. A **Weather** dropdown forces any condition so you
+can see the effect without waiting for a storm.
+
 Each building is a small builder that returns its strokes for a given left edge, so the two layouts just
 place them. Everything is drawn into a pixel grid with Bresenham lines and flushed as `render.Box` runs,
 with the strokes kept in drawing order so the optional **draw-in animation** sketches the skyline in from
-left to right (~3 s) before holding. **Window lights** adds sparse dim warm windows that twinkle on their own
-staggered schedules (deterministic hash, no `random`).
+left to right (~3 s) before holding. Weather goes on the empty sky cells first (building interiors are
+masked), then the windows, then the outline on top. Every frame is deterministic in its index, so the
+twinkle, rain and flashes need no `random`.
 
-Options: bridge on/off, line color, Bank of America green on/off, draw-in animation, window lights, and a
-label of up to 6 characters shown top right (e.g. `DALLAS`). No API key needed.
+Options: location, weather (live or forced), window lights (at sunset / always / off), heat shimmer
+threshold, temperature in the corner, bridge on/off, line color, Bank of America green on/off, draw-in
+animation, and a label of up to 6 characters shown top right when the temperature is off (e.g. `DALLAS`).
+No API key needed.
