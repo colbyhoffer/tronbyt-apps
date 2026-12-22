@@ -128,6 +128,24 @@ into a pixel grid and flushed as `render.Box` runs, one grid per frame.
 Options: mode, wrestler 1, wrestler 2, winner, arcade screens on/off (off gives the plain crowd-and-banner
 version), crowd on/off (parade, and matches without arcade screens). No API key needed.
 
+### EIA Today in Energy (`apps/eia_today`)
+
+Shows the newest [Today in Energy](https://www.eia.gov/todayinenergy/) article from the U.S. Energy
+Information Administration, read from its [RSS feed](https://www.eia.gov/rss/todayinenergy.xml): a header
+line with a lightning-bolt mark, `EIA` and the publish date (`TODAY` in the accent color when it's today's
+post), then the headline in white and the article summary in grey.
+
+Layouts: **Card** (header + the headline and summary wrapped and scrolling vertically, default),
+**Ticker** (header, headline as a horizontal `tb-8` marquee, summary as a second marquee), **Full screen**
+(no header, the whole panel scrolls). Every post scrolls in from the bottom and off the top, short or long.
+
+Post: **Latest**, or **Rotate through recent** to step through the whole feed (about the last ten posts),
+one per render. Summary: full first paragraph (capped at 600 characters), first sentence, or headline only.
+
+The feed is parsed with plain string ops (CDATA, HTML and entities in the description are stripped, smart
+quotes folded to ASCII) and cached 30 minutes; EIA posts once per weekday morning.
+Options: scroll speed, accent color, demo mode. No API key needed.
+
 ## Development
 
 
@@ -137,6 +155,7 @@ pixlet serve apps/tceq_alerts/tceq_alerts.star
 pixlet serve apps/readwise_quote/readwise_quote.star
 pixlet serve apps/oura/oura.star
 pixlet serve apps/wwf_8bit/wwf_8bit.star
+pixlet serve apps/eia_today/eia_today.star
 ```
 
 Renders live at http://localhost:8080 with a config form.
