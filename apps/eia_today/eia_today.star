@@ -7,16 +7,24 @@ Information Administration (https://www.eia.gov/todayinenergy/), read
 from its RSS feed (https://www.eia.gov/rss/todayinenergy.xml).
 
 Per post the display shows:
-  - a header line: lightning-bolt mark + "EIA" on the left, the publish
-    date on the right ("TODAY" when the post is from today)
-  - the headline, wrapped and scrolling vertically (default layout)
-  - the article summary (first paragraph from the feed) after it,
-    optionally cut to the first sentence or left off entirely
+  - where the post is from: a TODAY IN ENERGY band, an EIA spine or a
+    bolt + EIA wordmark, depending on the layout
+  - the publish date ("TODAY" when the post is from today)
+  - the headline, then the article summary (first paragraph from the
+    feed), optionally cut to the first sentence or left off entirely
 
 Layouts:
-  - "Card": header + vertically scrolling headline and summary (default)
-  - "Ticker": header, headline as a horizontal marquee in a larger
-    font, summary as a second marquee underneath
+  - "Masthead" (default): a solid accent band reading TODAY IN ENERGY,
+    then the headline in tb-8 caps scrolling up, with the date and
+    EIA.GOV in the accent at the tail of the scroll
+  - "Sidebar": a fixed 18px accent spine on the left (rising-bars
+    chart mark, EIA, month and day stacked); headline and summary
+    scroll up beside it in tom-thumb
+  - "Lower third": bolt + EIA wordmark and the date up top, a thin
+    rule, then the headline (tb-8 caps) and summary as two horizontal
+    tickers, like a news strap
+  - "Card": bolt + EIA header line with the date, headline and summary
+    scrolling up underneath
   - "Full screen": no header, the whole panel scrolls the text
 
 Post: "Latest" always shows the newest article; "Rotate through recent"
@@ -58,6 +66,19 @@ BOLT = [
     "#...",
 ]
 BOLT_W = 4
+
+# 8x7 rising bars: the "statistics agency" mark on the Sidebar spine.
+BARS = [
+    "......##",
+    "......##",
+    "...##.##",
+    "...##.##",
+    "##.##.##",
+    "##.##.##",
+    "##.##.##",
+]
+BAND_TEXT = "TODAY IN ENERGY"  # 15 tom-thumb chars = 59px, fits the 64px band
+SPINE_W = 18
 
 DEMO_POST = {
     "title": "Sample headline: U.S. electricity demand grows as data centers expand",
@@ -366,8 +387,18 @@ def rotate_index(key, n):
 # Rendering
 # ---------------------------------------------------------------------------
 
-def pixel_rows(grid, color):
-    """Draw a '#'/'.' grid as rows of Box runs so it takes any color."""
+def run_box(n, on, color, off):
+    """One run of `n` pixels: lit in `color`, or `off` (None = transparent)."""
+    if on:
+        return render.Box(width = n, height = 1, color = color)
+    if off == None:
+        return render.Box(width = n, height = 1)
+    return render.Box(width = n, height = 1, color = off)
+
+def pixel_rows(grid, color, off = "#000000"):
+    """Draw a '#'/'.' grid as rows of Box runs so it takes any color.
+    `off` is the color of the '.' pixels; None leaves them transparent
+    so the mark can sit on a colored background."""
     rows = []
     for line in grid:
         boxes = []
@@ -378,11 +409,11 @@ def pixel_rows(grid, color):
                 run_len += 1
                 continue
             if run_len > 0:
-                boxes.append(render.Box(width = run_len, height = 1, color = color if run_char == "#" else "#000000"))
+                boxes.append(run_box(run_len, run_char == "#", color, off))
             run_char = ch
             run_len = 1
         if run_len > 0:
-            boxes.append(render.Box(width = run_len, height = 1, color = color if run_char == "#" else "#000000"))
+            boxes.append(run_box(run_len, run_char == "#", color, off))
         rows.append(render.Row(children = boxes))
     return render.Column(children = rows)
 
@@ -412,16 +443,12 @@ def header_line(accent, right_text, right_color):
         ),
     )
 
-def vertical_body(post, height, width):
-    """Wrapped headline + summary in a vertical marquee `width` px wide
-    (plus a 1px gutter each side). Same trick as the Readwise app: stack
-    the text over an invisible box one pixel taller than the viewport so
-    short posts scroll too; every post enters from below and rolls off
-    the top."""
-    rows = [render.WrappedText(post["title"], font = "tom-thumb", color = TEXT_COLOR, width = width)]
-    if post["summary"] != "":
-        rows.append(render.Box(width = width, height = 3))
-        rows.append(render.WrappedText(post["summary"], font = "tom-thumb", color = SUMMARY_COLOR, width = width))
+def v_marquee(rows, height, width):
+    """`rows` stacked in a vertical marquee `width` px wide (plus a 1px
+    gutter each side). Same trick as the Readwise app: stack the text
+    over an invisible box one pixel taller than the viewport so short
+    posts scroll too; every post enters from below and rolls off the
+    top."""
     return render.Marquee(
         height = height,
         offset_start = height,
@@ -434,6 +461,15 @@ def vertical_body(post, height, width):
             ],
         ),
     )
+
+def vertical_body(post, height, width, caps = False):
+    """Headline + summary in tom-thumb, scrolling up (Card, Full, Sidebar)."""
+    title = post["title"].upper() if caps else post["title"]
+    rows = [render.WrappedText(title, font = "tom-thumb", color = TEXT_COLOR, width = width)]
+    if post["summary"] != "":
+        rows.append(render.Box(width = width, height = 3))
+        rows.append(render.WrappedText(post["summary"], font = "tom-thumb", color = SUMMARY_COLOR, width = width))
+    return v_marquee(rows, height, width)
 
 def h_marquee(text, font, color, delay, height):
     """Horizontal marquee that pauses, scrolls out left, comes back in
@@ -461,15 +497,108 @@ def render_card(post, accent, delay, right_text, right_color):
         ),
     )
 
-def render_ticker(post, accent, delay, right_text, right_color):
+def render_masthead(post, accent, delay, right_text):
+    """Rows 0-6: accent band with TODAY IN ENERGY. Row 7: gap. Rows 8-31:
+    headline in tb-8 caps (three lines visible) scrolling up, with the
+    date and EIA.GOV in the accent at the tail."""
+    band = render.Box(
+        width = 64,
+        height = 7,
+        color = accent,
+        child = render.Text(BAND_TEXT, font = "tom-thumb", color = "#ffffff"),
+    )
+    rows = [
+        render.WrappedText(post["title"].upper(), font = "tb-8", color = TEXT_COLOR, width = 60),
+        render.Box(width = 60, height = 4),
+        # "DEC 22  EIA.GOV" is 15 tom-thumb chars = 59px, the most that fits in 60.
+        render.Text(right_text + "  EIA.GOV", font = "tom-thumb", color = accent),
+    ]
+    return render.Root(
+        delay = delay,
+        max_age = 300,
+        child = render.Column(
+            children = [
+                band,
+                render.Box(width = 64, height = 1),
+                render.Padding(pad = (1, 0, 0, 0), child = v_marquee(rows, 24, 60)),
+            ],
+        ),
+    )
+
+def spine_text(text):
+    return render.Box(width = SPINE_W, height = 6, child = render.Text(text, font = "tom-thumb", color = "#ffffff"))
+
+def spine(post, accent):
+    """18x32 accent column: rising-bars mark, EIA, month, day."""
+    parts = post["label"].split(" ") if post["label"] else []
+    month = parts[0] if len(parts) > 0 else ""
+    day = parts[1] if len(parts) > 1 else ""
+    return render.Box(
+        width = SPINE_W,
+        height = 32,
+        color = accent,
+        child = render.Column(
+            children = [
+                render.Box(width = SPINE_W, height = 3),
+                render.Box(width = SPINE_W, height = 7, child = pixel_rows(BARS, "#ffffff", None)),
+                render.Box(width = SPINE_W, height = 2),
+                spine_text("EIA"),
+                render.Box(width = SPINE_W, height = 2),
+                spine_text(month),
+                spine_text(day),
+            ],
+        ),
+    )
+
+def render_sidebar(post, accent, delay):
+    """Columns 0-17: the spine. Columns 20-62: headline and summary in
+    tom-thumb scrolling up, 30 rows tall with a 1px margin."""
+    return render.Root(
+        delay = delay,
+        max_age = 300,
+        child = render.Row(
+            children = [
+                spine(post, accent),
+                render.Padding(pad = (1, 1, 0, 1), child = vertical_body(post, 30, 43, caps = True)),
+            ],
+        ),
+    )
+
+def render_lower_third(post, accent, delay, right_text, right_color):
+    """Rows 0-7: bolt + EIA wordmark (tb-8) and the date. Row 9: rule.
+    Rows 13-20: headline ticker in tb-8 caps. Rows 24-29: summary ticker."""
+    header = render.Box(
+        width = 64,
+        height = 8,
+        child = render.Row(
+            expanded = True,
+            main_align = "space_between",
+            cross_align = "center",
+            children = [
+                render.Row(
+                    cross_align = "center",
+                    children = [
+                        render.Padding(pad = (1, 0, 0, 0), child = pixel_rows(BOLT, accent, None)),
+                        render.Box(width = 2, height = 1),
+                        render.Text("EIA", font = "tb-8", color = accent),
+                    ],
+                ),
+                render.Padding(
+                    pad = (0, 0, 1, 0),
+                    child = render.Text(right_text, font = "tom-thumb", color = right_color),
+                ),
+            ],
+        ),
+    )
     kids = [
-        header_line(accent, right_text, right_color),
-        render.Box(width = 64, height = 1, color = RULE_COLOR),
+        header,
+        render.Box(width = 64, height = 1),
+        render.Box(width = 64, height = 1, color = accent),
         render.Box(width = 64, height = 3),
-        render.Box(width = 64, height = 8, child = h_marquee(post["title"], "tb-8", TEXT_COLOR, delay, 8)),
+        render.Box(width = 64, height = 8, child = h_marquee(post["title"].upper(), "tb-8", TEXT_COLOR, delay, 8)),
     ]
     if post["summary"] != "":
-        kids.append(render.Box(width = 64, height = 4))
+        kids.append(render.Box(width = 64, height = 3))
         kids.append(render.Box(width = 64, height = 6, child = h_marquee(post["summary"], "tom-thumb", SUMMARY_COLOR, delay, 6)))
     return render.Root(
         delay = delay,
@@ -485,11 +614,15 @@ def render_full(post, delay):
     )
 
 def render_post(layout, post, accent, delay, right_text, right_color):
-    if layout == "ticker":
-        return render_ticker(post, accent, delay, right_text, right_color)
+    if layout == "sidebar":
+        return render_sidebar(post, accent, delay)
+    if layout == "lower" or layout == "ticker":
+        return render_lower_third(post, accent, delay, right_text, right_color)
+    if layout == "card":
+        return render_card(post, accent, delay, right_text, right_color)
     if layout == "full":
         return render_full(post, delay)
-    return render_card(post, accent, delay, right_text, right_color)
+    return render_masthead(post, accent, delay, right_text)
 
 def render_message(msg, accent):
     return render.Root(
@@ -521,7 +654,7 @@ def shape_summary(post, mode):
     return out
 
 def main(config):
-    layout = config.str("layout", "card")
+    layout = config.str("layout", "masthead")
     pick = config.str("pick", "latest")
     summary_mode = config.str("summary", "full")
     accent = config.str("accent", DEFAULT_ACCENT)
@@ -574,10 +707,12 @@ def get_schema():
                 name = "Layout",
                 desc = "How to display it",
                 icon = "tableColumns",
-                default = "card",
+                default = "masthead",
                 options = [
+                    schema.Option(display = "Masthead (band + big headline)", value = "masthead"),
+                    schema.Option(display = "Sidebar (EIA spine + text)", value = "sidebar"),
+                    schema.Option(display = "Lower third (news tickers)", value = "lower"),
                     schema.Option(display = "Card (header + vertical scroll)", value = "card"),
-                    schema.Option(display = "Ticker (horizontal marquees)", value = "ticker"),
                     schema.Option(display = "Full screen", value = "full"),
                 ],
             ),
