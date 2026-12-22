@@ -32,6 +32,10 @@ steps through the whole feed (about the last ten posts), one per render.
 
 The feed is cached for 30 minutes; EIA publishes one post per weekday
 morning. No API key needed.
+
+eia.gov is fronted by Akamai, which can refuse (403) clients it takes
+for bots. If your server is refused, set "Feed URL" to any URL that
+serves a copy of the same RSS, such as a feed reader or proxy you run.
 """
 
 load("cache.star", "cache")
@@ -43,7 +47,16 @@ load("time.star", "time")
 FEED_URL = "https://www.eia.gov/rss/todayinenergy.xml"
 FEED_TTL = 1800  # 30 min; one post per weekday
 ROTATE_KEY_TTL = 86400
-USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) tronbyt-eia-today/1.0"
+# eia.gov is fronted by Akamai, which can answer 403 "Access Denied" to
+# clients it takes for bots. Identify honestly and send the headers a
+# feed reader sends; if a server is still refused, the "Feed URL"
+# setting lets it read a copy of the feed from somewhere else.
+USER_AGENT = "tronbyt-eia-today/1.0 (Tronbyt feed reader; +https://github.com/colbyhoffer/tronbyt-apps)"
+FEED_HEADERS = {
+    "User-Agent": USER_AGENT,
+    "Accept": "application/rss+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5",
+    "Accept-Language": "en-US,en;q=0.9",
+}
 
 DEFAULT_ACCENT = "#1f8ac9"  # EIA blue
 DEFAULT_TZ = "America/Chicago"
@@ -362,8 +375,10 @@ def newest_first(posts):
     if EIA ever reorders it. Undated posts keep their feed position."""
     return sorted(posts, key = lambda p: (p["y"], p["m"], p["d"]), reverse = True)
 
-def fetch_feed():
-    res = http.get(FEED_URL, ttl_seconds = FEED_TTL, headers = {"User-Agent": USER_AGENT, "Accept": "application/rss+xml, application/xml, text/xml, */*"})
+def fetch_feed(url):
+    res = http.get(url, ttl_seconds = FEED_TTL, headers = FEED_HEADERS)
+    if res.status_code == 403:
+        return None, "blocked (HTTP 403)"
     if res.status_code != 200:
         return None, "HTTP %d" % res.status_code
     posts = parse_feed(res.body())
@@ -661,13 +676,14 @@ def main(config):
     delay = int(config.str("speed", "100"))
     tz = config.get("$tz") or DEFAULT_TZ
     demo = config.bool("demo", False)
+    feed_url = config.str("feed_url", "").strip() or FEED_URL
 
     if demo:
         return render_post(layout, shape_summary(DEMO_POST, summary_mode), accent, delay, "DEMO", SUMMARY_COLOR)
 
-    posts, err = fetch_feed()
+    posts, err = fetch_feed(feed_url)
     if err != None:
-        return render_message("EIA feed error: " + err, accent)
+        return render_message("EIA feed " + err, accent)
 
     if pick == "rotate":
         idx = rotate_index("eia_today_idx", len(posts))
@@ -747,6 +763,13 @@ def get_schema():
                 desc = "Header and TODAY tag color",
                 icon = "brush",
                 default = DEFAULT_ACCENT,
+            ),
+            schema.Text(
+                id = "feed_url",
+                name = "Feed URL",
+                desc = "Leave empty for eia.gov. If EIA refuses your server (feed blocked 403), point this at a copy of the feed, such as a feed reader or proxy you run",
+                icon = "link",
+                default = "",
             ),
             schema.Toggle(
                 id = "demo",

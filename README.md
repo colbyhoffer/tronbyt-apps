@@ -149,6 +149,11 @@ Layouts, designed for a wall display:
 Every vertical layout scrolls each post in from the bottom and off the top, short or long. The marks are
 `render.Box` runs so they follow the accent color.
 
+eia.gov is fronted by Akamai, which can refuse clients it takes for bots; the display then reads
+`EIA feed blocked (HTTP 403)`. The app identifies itself as a feed reader with the usual `Accept` headers.
+If your server is still refused, set **Feed URL** to any URL serving a copy of the same RSS (a feed reader or
+proxy you run) and the app reads that instead.
+
 Post: **Latest**, or **Rotate through recent** to step through the whole feed (about the last ten posts),
 one per render. Summary: full first paragraph (capped at 600 characters), first sentence, or headline only.
 
