@@ -1,7 +1,7 @@
 id: eia_today
 name: EIA Today in Energy
 summary: Latest EIA Today in Energy post
-desc: Shows the newest Today in Energy article from the U.S. Energy Information Administration (eia.gov/todayinenergy) via its RSS feed. Headline, publish date and the article summary scroll on the display; can rotate through the recent posts, one per render.
+desc: Shows the newest Today in Energy article from the U.S. Energy Information Administration (eia.gov/todayinenergy) via its RSS feed. Headline, publish date and the article summary on the display in a Masthead, Sidebar, Lower third, Card or Full-screen layout; can rotate through the recent posts, one per render.
 author: colbyhoffer
 fileName: eia_today.star
 packageName: eia_today

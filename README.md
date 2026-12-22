@@ -131,13 +131,23 @@ version), crowd on/off (parade, and matches without arcade screens). No API key 
 ### EIA Today in Energy (`apps/eia_today`)
 
 Shows the newest [Today in Energy](https://www.eia.gov/todayinenergy/) article from the U.S. Energy
-Information Administration, read from its [RSS feed](https://www.eia.gov/rss/todayinenergy.xml): a header
-line with a lightning-bolt mark, `EIA` and the publish date (`TODAY` in the accent color when it's today's
-post), then the headline in white and the article summary in grey.
+Information Administration, read from its [RSS feed](https://www.eia.gov/rss/todayinenergy.xml), with the
+publish date (`TODAY` when it's today's post), the headline in white and the article summary in grey.
 
-Layouts: **Card** (header + the headline and summary wrapped and scrolling vertically, default),
-**Ticker** (header, headline as a horizontal `tb-8` marquee, summary as a second marquee), **Full screen**
-(no header, the whole panel scrolls). Every post scrolls in from the bottom and off the top, short or long.
+Layouts, designed for a wall display:
+
+- **Masthead** (default) — a solid accent band reading `TODAY IN ENERGY`, then the headline in `tb-8` caps
+  (three lines visible) scrolling up, with the date and `EIA.GOV` in the accent at the tail of the scroll.
+  Most legible from across a room.
+- **Sidebar** — a fixed 18px accent spine on the left (rising-bars chart mark, `EIA`, month and day stacked);
+  the headline in caps and the summary scroll up beside it in `tom-thumb`, five lines visible.
+- **Lower third** — bolt + `EIA` wordmark and the date up top, a thin rule, then the headline (`tb-8` caps)
+  and summary as two horizontal tickers, like a news strap.
+- **Card** — bolt + `EIA` header line with the date, headline and summary scrolling up underneath.
+- **Full screen** — no header, the whole panel scrolls.
+
+Every vertical layout scrolls each post in from the bottom and off the top, short or long. The marks are
+`render.Box` runs so they follow the accent color.
 
 Post: **Latest**, or **Rotate through recent** to step through the whole feed (about the last ten posts),
 one per render. Summary: full first paragraph (capped at 600 characters), first sentence, or headline only.
